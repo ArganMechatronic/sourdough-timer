@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Artisan sourdough loaf -->
+    <path
+        android:fillColor="#B86B27"
+        android:pathData="M54,28C36,28 24,40 24,56C24,69 33,77 45,79C48,79.6 51,80 54,80C57,80 60,79.6 63,79C75,77 84,69 84,56C84,40 72,28 54,28Z" />
+    <!-- Subtle crust highlight -->
+    <path
+        android:fillColor="#D98E3E"
+        android:pathData="M54,32C40,32 30,41 29,53C37,46 46,43 54,43C62,43 71,46 79,53C78,41 68,32 54,32Z" />
+    <!-- Bread scoring slashes -->
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M40.5,58.5C39.2,57.7 38.8,56 39.6,54.7L46.4,43.5C47.2,42.2 48.9,41.8 50.2,42.6C51.5,43.4 51.9,45.1 51.1,46.4L44.3,57.6C43.5,58.9 41.8,59.3 40.5,58.5Z" />
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M55.5,62.5C54.2,61.7 53.8,60 54.6,58.7L61.4,47.5C62.2,46.2 63.9,45.8 65.2,46.6C66.5,47.4 66.9,49.1 66.1,50.4L59.3,61.6C58.5,62.9 56.8,63.3 55.5,62.5Z" />
+</vector>

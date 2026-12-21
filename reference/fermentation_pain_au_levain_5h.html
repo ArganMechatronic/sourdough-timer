@@ -1,0 +1,2338 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fermentation Pain au Levain — 5h</title>
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --surface: #FFFFFF;
+      --surface-warm: #F4EDE2;
+      --border: #E5D9C8;
+      --text: #2C1E16;
+      --text-muted: #6E5B4E;
+      --accent: #B86B27;
+      --accent-hover: #9E5A1E;
+      --accent-soft: #FBF0E4;
+      --success: #2F7347;
+      --success-soft: #E9F5EE;
+      --alert: #C4452B;
+      --alert-soft: #FCECE8;
+      --info: #2B5C8F;
+      --info-soft: #EBF3FA;
+      --shadow: 0 4px 20px rgba(44, 30, 22, 0.06);
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+      padding: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 700px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding-bottom: 36px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .brand p {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Language Switcher */
+    .lang-switch {
+      display: inline-flex;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .lang-btn {
+      background: transparent;
+      color: var(--text-muted);
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      min-height: 32px;
+    }
+
+    .lang-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(44, 30, 22, 0.1);
+    }
+
+    /* Navigation Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 4px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--text-muted);
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.94rem;
+      font-weight: 700;
+      min-height: 44px;
+    }
+
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(44, 30, 22, 0.08);
+    }
+
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .tab-panel.active {
+      display: flex;
+    }
+
+    /* Buttons */
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      font-weight: 600;
+      transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-icon {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 11px;
+      font-size: 0.84rem;
+      min-height: 38px;
+    }
+
+    .btn-icon:hover {
+      background: var(--surface-warm);
+    }
+
+    .btn-icon.muted {
+      color: var(--alert);
+      border-color: #EBC3BA;
+      background: var(--alert-soft);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #FFFFFF;
+      padding: 14px 22px;
+      font-size: 1rem;
+      min-height: 50px;
+      flex: 1;
+      min-width: 150px;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary.paused-state {
+      background: var(--success);
+    }
+
+    .btn-primary.paused-state:hover {
+      background: #255D39;
+    }
+
+    .btn-secondary {
+      background: var(--surface-warm);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 14px 18px;
+      font-size: 0.95rem;
+      min-height: 50px;
+    }
+
+    .btn-secondary:hover {
+      background: #EAE0D1;
+    }
+
+    .btn-info {
+      background: var(--info);
+      color: #FFFFFF;
+      padding: 12px 16px;
+      font-size: 0.92rem;
+      min-height: 44px;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .btn-info:hover {
+      background: #214972;
+    }
+
+    .btn-danger {
+      background: var(--alert);
+      color: #FFFFFF;
+      padding: 12px 18px;
+      font-size: 0.95rem;
+      min-height: 44px;
+    }
+
+    .btn-danger:hover {
+      background: #A93822;
+    }
+
+    /* Alert Banner */
+    .alert-banner {
+      display: none;
+      background: var(--alert);
+      color: #FFFFFF;
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: 0 8px 24px rgba(196, 69, 43, 0.28);
+      animation: pulseAlert 1.6s infinite;
+    }
+
+    .alert-banner.visible {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    @keyframes pulseAlert {
+      0%, 100% { box-shadow: 0 8px 24px rgba(196, 69, 43, 0.28); }
+      50% { box-shadow: 0 8px 32px rgba(196, 69, 43, 0.55); }
+    }
+
+    .alert-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .alert-sub {
+      font-size: 0.92rem;
+      opacity: 0.94;
+      margin-top: 2px;
+    }
+
+    .alert-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-alert-ack {
+      background: #FFFFFF;
+      color: var(--alert);
+      padding: 12px 18px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      flex: 1;
+      min-width: 150px;
+    }
+
+    .btn-alert-ack:hover {
+      background: #FFF5F3;
+    }
+
+    .btn-alert-silence {
+      background: rgba(255, 255, 255, 0.2);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      padding: 12px 16px;
+      font-size: 0.9rem;
+    }
+
+    .btn-alert-silence:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-info {
+      background: var(--info-soft);
+      border-color: #C7DCEE;
+    }
+
+    .timer-hero {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background: var(--surface-warm);
+      color: var(--text-muted);
+    }
+
+    .status-pill.running {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .status-pill.finished {
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .next-step-label {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .next-step-time {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .countdown-display {
+      font-size: clamp(3.2rem, 13vw, 4.8rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      line-height: 1.05;
+      margin: 4px 0;
+    }
+
+    .progress-wrap {
+      width: 100%;
+      margin-top: 6px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 12px;
+      background: var(--surface-warm);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #D98E3E, var(--accent));
+      border-radius: 999px;
+      transition: width 0.4s ease;
+    }
+
+    .progress-fill.done {
+      background: var(--success);
+    }
+
+    .progress-stats {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-wrap: wrap;
+    }
+
+    .progress-stats strong {
+      color: var(--text);
+    }
+
+    .controls-row {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .meta-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+      width: 100%;
+    }
+
+    .wakelock-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.8rem;
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    /* Lock-screen export card */
+    .lockscreen-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .lockscreen-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--info);
+    }
+
+    .lockscreen-desc {
+      font-size: 0.85rem;
+      color: #2B4257;
+    }
+
+    .lockscreen-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    /* Start Time Adjust Panel */
+    .adjust-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .panel-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .panel-hint {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .adjust-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip-btn {
+      background: var(--surface-warm);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      min-height: 38px;
+    }
+
+    .chip-btn:hover {
+      background: #EAE0D1;
+      border-color: #D2C0A8;
+    }
+
+    .chip-btn.active {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+
+    .time-input-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+
+    .time-input-group label {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .time-input {
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 38px;
+    }
+
+    /* Timeline List */
+    .steps-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+
+    .steps-count {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .steps-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .step-item.current {
+      background: var(--accent-soft);
+      border-color: #DFB287;
+    }
+
+    .step-item.due {
+      background: var(--alert-soft);
+      border-color: #E39B8C;
+    }
+
+    .step-item.completed {
+      background: var(--success-soft);
+      border-color: #B7DEC5;
+      opacity: 0.88;
+    }
+
+    .step-checkbox {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--success);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .step-main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .step-name {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .step-item.completed .step-name {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .step-sub {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .step-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .step-clock {
+      font-size: 0.96rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .step-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .badge-upcoming {
+      background: var(--surface-warm);
+      color: var(--text-muted);
+    }
+
+    .badge-current {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .badge-due {
+      background: var(--alert);
+      color: #FFFFFF;
+    }
+
+    .badge-done {
+      background: var(--success);
+      color: #FFFFFF;
+    }
+
+    /* Recipe Tab Styles */
+    .recipe-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .scale-group {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .ingredient-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ingredient-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .ingredient-item.checked {
+      background: var(--success-soft);
+      border-color: #B7DEC5;
+      opacity: 0.85;
+    }
+
+    .ingredient-item.checked .ing-title {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .ing-title {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+    }
+
+    .ing-detail {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .recipe-steps {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .recipe-step-card {
+      display: flex;
+      gap: 12px;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .recipe-step-card.highlight {
+      background: var(--accent-soft);
+      border-color: #DFB287;
+    }
+
+    .recipe-step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 0.84rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .recipe-step-body h3 {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .recipe-step-body p {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .recipe-step-cta {
+      margin-top: 10px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--text);
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(44, 30, 22, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 200;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: 0 12px 32px rgba(44, 30, 22, 0.2);
+    }
+
+    .modal h2 {
+      font-size: 1.1rem;
+      margin-bottom: 8px;
+    }
+
+    .modal p {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+      margin-bottom: 18px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    @media (max-width: 520px) {
+      body {
+        padding: 12px;
+      }
+      .card {
+        padding: 16px;
+      }
+      .time-input-group {
+        margin-left: 0;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🍞</div>
+        <div>
+          <h1 id="appTitle">Fermentation au levain</h1>
+          <p id="appSubtitle">5h00 &bull; 7 rabats toutes les 40 min</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" id="langFrBtn" data-lang="fr">FR</button>
+          <button type="button" class="lang-btn" id="langEnBtn" data-lang="en">EN</button>
+        </div>
+        <button type="button" class="btn-icon" id="testSoundBtn">🔔 Tester</button>
+        <button type="button" class="btn-icon" id="muteBtn" aria-pressed="false">🔊 Son</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" id="tabTimerBtn" role="tab" aria-selected="true" data-tab="timer">
+        ⏱️ Minuteur (5h)
+      </button>
+      <button type="button" class="tab-btn" id="tabRecipeBtn" role="tab" aria-selected="false" data-tab="recipe">
+        🌾 Recette &amp; Ingrédients
+      </button>
+    </nav>
+
+    <section class="alert-banner" id="alertBanner" role="alert" aria-live="assertive">
+      <div>
+        <div class="alert-title" id="alertTitle">C'est l'heure du rabat !</div>
+        <div class="alert-sub" id="alertSub">Étape atteinte</div>
+      </div>
+      <div class="alert-actions">
+        <button type="button" class="btn-alert-ack" id="ackAlertBtn">✓ OK, c'est fait</button>
+        <button type="button" class="btn-alert-silence" id="silenceAlertBtn">Couper la sonnerie</button>
+      </div>
+    </section>
+
+    <!-- TIMER TAB -->
+    <div class="tab-panel active" id="panelTimer" role="tabpanel">
+      <section class="card timer-hero" aria-label="Minuteur principal">
+        <div class="status-pill" id="statusPill">
+          <span class="status-dot"></span>
+          <span id="statusText">Prêt à démarrer</span>
+        </div>
+
+        <div>
+          <div class="next-step-label" id="nextStepLabel">Prochaine étape : Rabat 1</div>
+          <div class="next-step-time" id="nextStepTime">Prévu dans 40 min</div>
+        </div>
+
+        <div class="countdown-display" id="countdownDisplay">40:00</div>
+
+        <div class="progress-wrap">
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-stats">
+            <span><span id="elapsedLabel">Écoulé :</span> <strong id="elapsedDisplay">0h 00m 00s</strong></span>
+            <span><span id="remainingLabel">Restant (5h) :</span> <strong id="remainingTotalDisplay">5h 00m 00s</strong></span>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button type="button" class="btn-primary" id="startPauseBtn">▶ Démarrer</button>
+          <button type="button" class="btn-secondary" id="resetBtn">↺ Réinitialiser</button>
+        </div>
+
+        <div class="meta-strip">
+          <span id="startTimeMeta">Départ estimé : --:--</span>
+          <span id="endTimeMeta">Fin prévue (5h) : --:--</span>
+          <span class="wakelock-badge" id="wakeLockBadge" style="display: none;">● Écran actif</span>
+        </div>
+      </section>
+
+      <!-- Lock-screen alerts card -->
+      <section class="card card-info lockscreen-card" aria-label="Alertes téléphone verrouillé">
+        <div class="lockscreen-title" id="lockscreenTitle">📱 Sonner même téléphone verrouillé ou navigateur fermé</div>
+        <p class="lockscreen-desc" id="lockscreenDesc">
+          Les navigateurs mobiles mettent l'audio en pause quand l'écran se verrouille. Télécharge le fichier d'alertes (.ics) pour importer les 8 rappels dans l'Agenda de ton téléphone en 1 clic : ils sonneront nativement même hors navigateur.
+        </p>
+        <div class="lockscreen-actions">
+          <button type="button" class="btn-info" id="exportIcsBtn">📅 Exporter les 8 alertes (.ics)</button>
+          <button type="button" class="btn-secondary" id="notifBtn" style="min-height: 44px; padding: 10px 14px; font-size: 0.88rem;">🔔 Notifs navigateur</button>
+        </div>
+      </section>
+
+      <!-- Adjust start time -->
+      <section class="card adjust-panel" aria-label="Ajuster l'heure de départ">
+        <div class="panel-header">
+          <span class="panel-title" id="adjustTitle">Déjà commencé ?</span>
+          <span class="panel-hint" id="adjustHint">Décale le départ pour rattraper le temps écoulé</span>
+        </div>
+        <div class="adjust-controls">
+          <button type="button" class="chip-btn" data-shift-min="5">-5 min</button>
+          <button type="button" class="chip-btn" data-shift-min="10">-10 min</button>
+          <button type="button" class="chip-btn" data-shift-min="15">-15 min</button>
+          <button type="button" class="chip-btn" data-shift-min="30">-30 min</button>
+          <button type="button" class="chip-btn" data-shift-min="60">-1h</button>
+          <div class="time-input-group">
+            <label for="customStartTime" id="customStartLabel">Départ à :</label>
+            <input type="time" id="customStartTime" class="time-input" />
+            <button type="button" class="chip-btn" id="applyCustomTimeBtn">Appliquer</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8 steps timeline -->
+      <section class="card" aria-label="Programme des 8 étapes">
+        <div class="steps-header">
+          <span class="panel-title" id="scheduleTitle">Programme de fermentation</span>
+          <span class="steps-count" id="stepsCount">0 / 8 validées</span>
+        </div>
+        <ul class="steps-list" id="stepsList"></ul>
+      </section>
+    </div>
+
+    <!-- RECIPE TAB -->
+    <div class="tab-panel" id="panelRecipe" role="tabpanel">
+      <section class="card">
+        <div class="recipe-header-row">
+          <div>
+            <div class="panel-title" id="ingredientsTitle">Ingrédients (Recette Tom Cooks)</div>
+            <div class="panel-hint" id="ingredientsHint">Coche chaque ingrédient au fur et à mesure</div>
+          </div>
+          <div class="scale-group" role="group" aria-label="Multiplicateur">
+            <button type="button" class="chip-btn active" id="scale1Btn" data-scale="1">1 pain</button>
+            <button type="button" class="chip-btn" id="scale2Btn" data-scale="2">2 pains</button>
+          </div>
+        </div>
+        <ul class="ingredient-list" id="ingredientList"></ul>
+      </section>
+
+      <section class="card">
+        <div class="panel-header">
+          <span class="panel-title" id="prepTitle">Étapes de préparation</span>
+          <span class="panel-hint" id="prepHint">Du levain jusqu'au refroidissement</span>
+        </div>
+        <ol class="recipe-steps" id="recipeStepsList"></ol>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="modal-backdrop" id="resetModal" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+    <div class="modal">
+      <h2 id="resetModalTitle">Réinitialiser la fermentation ?</h2>
+      <p id="resetModalDesc">Le compte à rebours en cours et les rabats cochés seront remis à zéro.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancelResetBtn" style="min-height: 44px; padding: 10px 16px;">Annuler</button>
+        <button type="button" class="btn-danger" id="confirmResetBtn">Réinitialiser</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'fermentation_pain_v2';
+      const TOTAL_MINUTES = 300;
+      const TOTAL_MS = TOTAL_MINUTES * 60 * 1000;
+
+      const STEPS = [
+        { id: 1, minutes: 40, offsetLabel: '+0h40', name: { fr: 'Rabat 1', en: 'Stretch & Fold 1' } },
+        { id: 2, minutes: 80, offsetLabel: '+1h20', name: { fr: 'Rabat 2', en: 'Stretch & Fold 2' } },
+        { id: 3, minutes: 120, offsetLabel: '+2h00', name: { fr: 'Rabat 3', en: 'Stretch & Fold 3' } },
+        { id: 4, minutes: 160, offsetLabel: '+2h40', name: { fr: 'Rabat 4', en: 'Stretch & Fold 4' } },
+        { id: 5, minutes: 200, offsetLabel: '+3h20', name: { fr: 'Rabat 5', en: 'Stretch & Fold 5' } },
+        { id: 6, minutes: 240, offsetLabel: '+4h00', name: { fr: 'Rabat 6', en: 'Stretch & Fold 6' } },
+        { id: 7, minutes: 280, offsetLabel: '+4h40', name: { fr: 'Rabat 7', en: 'Stretch & Fold 7' } },
+        { id: 8, minutes: 300, offsetLabel: '+5h00', name: { fr: 'Fin de fermentation', en: 'End of Bulk Fermentation' } }
+      ];
+
+      const INGREDIENTS = [
+        {
+          id: 'flour',
+          title: (m) => ({
+            fr: (500 * m) + 'g de farine',
+            en: (500 * m) + 'g flour'
+          }),
+          detail: (m) => ({
+            fr: 'Recommandé : ' + (230 * m) + 'g blé blanche, ' + (230 * m) + 'g complète ou grand épeautre, ' + (40 * m) + 'g seigle',
+            en: 'Recommended: ' + (230 * m) + 'g white wheat, ' + (230 * m) + 'g wholemeal or spelt, ' + (40 * m) + 'g rye'
+          })
+        },
+        {
+          id: 'water',
+          title: (m) => ({
+            fr: (350 * m) + ' à ' + (370 * m) + 'g d\'eau',
+            en: (350 * m) + ' to ' + (370 * m) + 'g water'
+          }),
+          detail: () => ({
+            fr: 'À température ambiante',
+            en: 'Room temperature'
+          })
+        },
+        {
+          id: 'salt',
+          title: (m) => ({
+            fr: (11 * m) + 'g de sel',
+            en: (11 * m) + 'g salt'
+          }),
+          detail: () => ({
+            fr: 'Sel fin',
+            en: 'Fine salt'
+          })
+        },
+        {
+          id: 'starter',
+          title: (m) => ({
+            fr: (100 * m) + 'g de levain actif',
+            en: (100 * m) + 'g active sourdough starter'
+          }),
+          detail: (m) => ({
+            fr: 'Préparé le matin même (' + (15 * m) + '-' + (20 * m) + 'g levain mature + ' + (50 * m) + 'g eau + ' + (50 * m) + 'g farine)',
+            en: 'Prepared the same morning (' + (15 * m) + '-' + (20 * m) + 'g mature starter + ' + (50 * m) + 'g water + ' + (50 * m) + 'g flour)'
+          })
+        }
+      ];
+
+      const RECIPE_STEPS = [
+        {
+          num: 1,
+          title: { fr: 'Préparer le levain', en: 'Prepare the starter' },
+          body: {
+            fr: 'Mélangez 15-20g de levain mature avec 50g d\'eau et 50g de farine (par pain). Laissez fermenter 4 à 5h jusqu\'à ce qu\'il atteigne son pic.',
+            en: 'Mix 15-20g mature starter with 50g water and 50g flour (per loaf). Let ferment for 4 to 5 hours until it reaches its peak.'
+          }
+        },
+        {
+          num: 2,
+          title: { fr: 'Mélanger la pâte (autolyse)', en: 'Mix the dough (autolyse)' },
+          body: {
+            fr: 'Mélangez la farine, l\'eau et le sel jusqu\'à obtenir une pâte homogène. Laissez reposer 15 à 30 minutes.',
+            en: 'Mix the flour, water, and salt until you get a homogeneous dough. Let rest for 15 to 30 minutes.'
+          }
+        },
+        {
+          num: 3,
+          title: { fr: 'Incorporer le levain', en: 'Add the starter' },
+          body: {
+            fr: 'Ajoutez les 100g de levain actif (par pain) à la pâte et mélangez bien.',
+            en: 'Add the 100g of active starter (per loaf) to the dough and mix thoroughly.'
+          }
+        },
+        {
+          num: 4,
+          highlight: true,
+          title: { fr: 'Fermentation et rabats (5h)', en: 'Bulk fermentation & folds (5h)' },
+          body: {
+            fr: 'Laissez fermenter 5 heures. Effectuez 7 séries de rabats (plier la pâte sur elle-même) toutes les 40 minutes pour renforcer le gluten, jusqu\'à la fin de fermentation à 5h.',
+            en: 'Let bulk ferment for 5 hours. Perform 7 sets of stretch & folds every 40 minutes to build gluten strength, until the end of bulk fermentation at 5h.'
+          }
+        },
+        {
+          num: 5,
+          title: { fr: 'Mise en forme', en: 'Shaping' },
+          body: {
+            fr: 'Façonnez la pâte en boule, laissez reposer, puis répétez une seconde fois. Placez dans un banneton fariné (avec de la farine de riz de préférence).',
+            en: 'Shape the dough into a ball, let it rest, then shape a second time. Place in a floured banneton (preferably dusted with rice flour).'
+          }
+        },
+        {
+          num: 6,
+          title: { fr: 'Repos au froid', en: 'Cold proof' },
+          body: {
+            fr: 'Laissez reposer au réfrigérateur pour la nuit (8h à 24h).',
+            en: 'Rest in the refrigerator overnight (8 to 24 hours).'
+          }
+        },
+        {
+          num: 7,
+          title: { fr: 'Cuisson', en: 'Baking' },
+          body: {
+            fr: 'Préchauffez le four à 260°C avec une cocotte à l\'intérieur. Transférez le pâton, incisez le dessus, et cuisez 20 minutes à couvert. Retirez le couvercle et poursuivez 20 à 30 minutes à 240°C pour dorer.',
+            en: 'Preheat oven to 260°C with a Dutch oven inside. Transfer the dough, score the top, and bake 20 minutes covered. Remove the lid and bake 20 to 30 minutes more at 240°C until golden brown.'
+          }
+        },
+        {
+          num: 8,
+          title: { fr: 'Refroidissement', en: 'Cooling' },
+          body: {
+            fr: 'Laissez le pain refroidir sur une grille pendant au moins une heure avant de le déguster.',
+            en: 'Let the bread cool on a wire rack for at least 1 hour before slicing.'
+          }
+        }
+      ];
+
+      const I18N = {
+        fr: {
+          docTitle: 'Fermentation Pain au Levain — 5h',
+          appTitle: 'Fermentation au levain',
+          appSubtitle: '5h00 • 7 rabats toutes les 40 min',
+          testSound: '🔔 Tester',
+          soundOn: '🔊 Son',
+          soundOff: '🔇 Muet',
+          tabTimer: '⏱️ Minuteur (5h)',
+          tabRecipe: '🌾 Recette & Ingrédients',
+          ackBtn: '✓ OK, c\'est fait',
+          silenceBtn: 'Couper la sonnerie',
+          statusIdle: 'Prêt à démarrer',
+          statusRunning: 'Fermentation en cours',
+          statusPaused: 'En pause',
+          statusFinished: 'Fermentation terminée',
+          btnStart: '▶ Démarrer',
+          btnPause: '⏸ Pause',
+          btnResume: '▶ Reprendre',
+          btnRestart: '✓ Terminé (Relancer)',
+          btnReset: '↺ Réinitialiser',
+          elapsedLabel: 'Écoulé :',
+          remainingLabel: 'Restant (5h) :',
+          wakeLock: '● Écran actif',
+          lockscreenTitle: '📱 Sonner même téléphone verrouillé ou navigateur fermé',
+          lockscreenDesc: 'Les navigateurs mobiles mettent l\'audio en pause quand l\'écran se verrouille. Télécharge le fichier d\'alertes (.ics) pour importer les 8 rappels dans l\'Agenda de ton téléphone en 1 clic : ils sonneront nativement même hors navigateur.',
+          exportIcs: '📅 Exporter les 8 alertes (.ics)',
+          notifBtn: '🔔 Notifs navigateur',
+          notifOn: '🔔 Notifs actives',
+          adjustTitle: 'Déjà commencé ?',
+          adjustHint: 'Décale le départ pour rattraper le temps écoulé',
+          customStartLabel: 'Départ à :',
+          applyBtn: 'Appliquer',
+          scheduleTitle: 'Programme de fermentation',
+          validatedCount: (n, total) => n + ' / ' + total + ' validées',
+          ingredientsTitle: 'Ingrédients (Recette Tom Cooks)',
+          ingredientsHint: 'Coche chaque ingrédient au fur et à mesure',
+          scale1: '1 pain',
+          scale2: '2 pains',
+          prepTitle: 'Étapes de préparation',
+          prepHint: 'Du levain jusqu\'au refroidissement',
+          goToTimer: '⏱️ Ouvrir le minuteur 5h',
+          nextStepPrefix: 'Prochaine étape : ',
+          scheduledAt: (clock, off) => 'Prévue à ' + clock + ' (' + off + ')',
+          allDoneTitle: 'Toutes les étapes sont terminées',
+          allDoneSub: 'Ta pâte est prête pour le façonnage !',
+          startEst: (c) => 'Départ estimé : ' + c,
+          startReal: (c) => 'Départ : ' + c,
+          endEst: (c) => 'Fin prévue (5h) : ' + c,
+          stepValidated: 'Validé',
+          stepReached: 'Heure atteinte',
+          stepIn: (t) => 'Dans ' + t,
+          badgeDone: 'Terminée',
+          badgeDue: 'À faire !',
+          badgeCurrent: 'En cours',
+          badgeUpcoming: 'À venir',
+          alertFinalTitle: 'Fin de fermentation atteinte !',
+          alertStepTitle: (name) => name + ' — C\'est le moment !',
+          alertSub: (off, clock) => 'Jalon ' + off + ' atteint à ' + clock,
+          resetModalTitle: 'Réinitialiser la fermentation ?',
+          resetModalDesc: 'Le compte à rebours en cours et les rabats cochés seront remis à zéro.',
+          cancelBtn: 'Annuler',
+          confirmReset: 'Réinitialiser',
+          toastStarted: 'Fermentation lancée ! Alarme sonore activée.',
+          toastResumed: 'Minuteur repris.',
+          toastPaused: 'Minuteur en pause.',
+          toastAlreadyZero: 'Le minuteur est déjà à zéro.',
+          toastReset: 'Minuteur réinitialisé.',
+          toastSoundTested: 'Sonnerie testée !',
+          toastStepAck: 'Étape validée !',
+          toastSilenced: 'Sonnerie coupée.',
+          toastShifted: (m) => 'Départ décalé de ' + m + ' min plus tôt.',
+          toastInvalidTime: 'Choisis une heure de départ valide.',
+          toastFutureTime: 'Choisis une heure de départ déjà passée ou actuelle.',
+          toastTimeSet: (v) => 'Départ réglé à ' + v + '.',
+          toastIcsExported: 'Fichier .ics téléchargé ! Ouvre-le pour ajouter les 8 alertes à ton Agenda.',
+          toastNotifEnabled: 'Notifications navigateur activées !',
+          toastNotifDenied: 'Notifications bloquées par le navigateur.',
+          toastNotifUnsupported: 'Notifications non supportées ici. Utilise l\'export Agenda (.ics).',
+          icsSummaryPrefix: 'Pain au levain — ',
+          icsDesc: 'Rappel de fermentation au levain (session 5h).'
+        },
+        en: {
+          docTitle: 'Sourdough Bulk Fermentation — 5h',
+          appTitle: 'Sourdough Fermentation',
+          appSubtitle: '5h00 • 7 folds every 40 min',
+          testSound: '🔔 Test',
+          soundOn: '🔊 Sound',
+          soundOff: '🔇 Muted',
+          tabTimer: '⏱️ Timer (5h)',
+          tabRecipe: '🌾 Recipe & Ingredients',
+          ackBtn: '✓ Done',
+          silenceBtn: 'Silence alarm',
+          statusIdle: 'Ready to start',
+          statusRunning: 'Fermentation running',
+          statusPaused: 'Paused',
+          statusFinished: 'Fermentation complete',
+          btnStart: '▶ Start',
+          btnPause: '⏸ Pause',
+          btnResume: '▶ Resume',
+          btnRestart: '✓ Finished (Restart)',
+          btnReset: '↺ Reset',
+          elapsedLabel: 'Elapsed:',
+          remainingLabel: 'Remaining (5h):',
+          wakeLock: '● Screen awake',
+          lockscreenTitle: '📱 Ring even when phone is locked or browser closed',
+          lockscreenDesc: 'Mobile browsers pause web audio when the screen locks. Download the calendar file (.ics) to import all 8 alerts into your phone Calendar in 1 tap so they ring natively even outside the browser.',
+          exportIcs: '📅 Export 8 alerts (.ics)',
+          notifBtn: '🔔 Browser alerts',
+          notifOn: '🔔 Alerts enabled',
+          adjustTitle: 'Already started?',
+          adjustHint: 'Shift the start time earlier to catch up',
+          customStartLabel: 'Started at:',
+          applyBtn: 'Apply',
+          scheduleTitle: 'Fermentation schedule',
+          validatedCount: (n, total) => n + ' / ' + total + ' done',
+          ingredientsTitle: 'Ingredients (Tom Cooks Recipe)',
+          ingredientsHint: 'Check off each ingredient as you weigh it',
+          scale1: '1 loaf',
+          scale2: '2 loaves',
+          prepTitle: 'Preparation steps',
+          prepHint: 'From starter feed to cooling',
+          goToTimer: '⏱️ Open 5h Timer',
+          nextStepPrefix: 'Next step: ',
+          scheduledAt: (clock, off) => 'Scheduled at ' + clock + ' (' + off + ')',
+          allDoneTitle: 'All steps completed',
+          allDoneSub: 'Your dough is ready for shaping!',
+          startEst: (c) => 'Estimated start: ' + c,
+          startReal: (c) => 'Started: ' + c,
+          endEst: (c) => 'Expected finish (5h): ' + c,
+          stepValidated: 'Done',
+          stepReached: 'Time reached',
+          stepIn: (t) => 'In ' + t,
+          badgeDone: 'Done',
+          badgeDue: 'Due now!',
+          badgeCurrent: 'Up next',
+          badgeUpcoming: 'Upcoming',
+          alertFinalTitle: 'Bulk fermentation complete!',
+          alertStepTitle: (name) => name + ' — Time to fold!',
+          alertSub: (off, clock) => 'Milestone ' + off + ' reached at ' + clock,
+          resetModalTitle: 'Reset fermentation timer?',
+          resetModalDesc: 'The current countdown and checked folds will be cleared.',
+          cancelBtn: 'Cancel',
+          confirmReset: 'Reset',
+          toastStarted: 'Fermentation started! Sound alarm enabled.',
+          toastResumed: 'Timer resumed.',
+          toastPaused: 'Timer paused.',
+          toastAlreadyZero: 'Timer is already reset.',
+          toastReset: 'Timer reset.',
+          toastSoundTested: 'Alarm sound tested!',
+          toastStepAck: 'Step marked done!',
+          toastSilenced: 'Alarm silenced.',
+          toastShifted: (m) => 'Start shifted ' + m + ' min earlier.',
+          toastInvalidTime: 'Please choose a valid start time.',
+          toastFutureTime: 'Please choose a current or past start time.',
+          toastTimeSet: (v) => 'Start time set to ' + v + '.',
+          toastIcsExported: '.ics file downloaded! Open it to add all 8 alerts to your Calendar.',
+          toastNotifEnabled: 'Browser notifications enabled!',
+          toastNotifDenied: 'Notifications are blocked by the browser.',
+          toastNotifUnsupported: 'Browser notifications unavailable here. Use Calendar export (.ics).',
+          icsSummaryPrefix: 'Sourdough — ',
+          icsDesc: 'Sourdough bulk fermentation reminder (5h session).'
+        }
+      };
+
+      let state = {
+        lang: 'fr',
+        activeTab: 'timer',
+        scale: 1,
+        checkedIngredients: [],
+        status: 'idle',
+        startTimestamp: null,
+        pausedElapsedMs: 0,
+        checkedIds: [],
+        triggeredIds: [],
+        activeAlertId: null,
+        muted: false
+      };
+
+      let audioCtx = null;
+      let tickInterval = null;
+      let alarmRepeatInterval = null;
+      let wakeLockSentinel = null;
+      let toastTimeout = null;
+
+      // DOM refs
+      const appTitle = document.getElementById('appTitle');
+      const appSubtitle = document.getElementById('appSubtitle');
+      const langFrBtn = document.getElementById('langFrBtn');
+      const langEnBtn = document.getElementById('langEnBtn');
+      const testSoundBtn = document.getElementById('testSoundBtn');
+      const muteBtn = document.getElementById('muteBtn');
+      const tabTimerBtn = document.getElementById('tabTimerBtn');
+      const tabRecipeBtn = document.getElementById('tabRecipeBtn');
+      const panelTimer = document.getElementById('panelTimer');
+      const panelRecipe = document.getElementById('panelRecipe');
+      const alertBanner = document.getElementById('alertBanner');
+      const alertTitle = document.getElementById('alertTitle');
+      const alertSub = document.getElementById('alertSub');
+      const ackAlertBtn = document.getElementById('ackAlertBtn');
+      const silenceAlertBtn = document.getElementById('silenceAlertBtn');
+      const statusPill = document.getElementById('statusPill');
+      const statusText = document.getElementById('statusText');
+      const nextStepLabel = document.getElementById('nextStepLabel');
+      const nextStepTime = document.getElementById('nextStepTime');
+      const countdownDisplay = document.getElementById('countdownDisplay');
+      const progressTrack = document.getElementById('progressTrack');
+      const progressFill = document.getElementById('progressFill');
+      const elapsedLabel = document.getElementById('elapsedLabel');
+      const remainingLabel = document.getElementById('remainingLabel');
+      const elapsedDisplay = document.getElementById('elapsedDisplay');
+      const remainingTotalDisplay = document.getElementById('remainingTotalDisplay');
+      const startPauseBtn = document.getElementById('startPauseBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const startTimeMeta = document.getElementById('startTimeMeta');
+      const endTimeMeta = document.getElementById('endTimeMeta');
+      const wakeLockBadge = document.getElementById('wakeLockBadge');
+      const lockscreenTitle = document.getElementById('lockscreenTitle');
+      const lockscreenDesc = document.getElementById('lockscreenDesc');
+      const exportIcsBtn = document.getElementById('exportIcsBtn');
+      const notifBtn = document.getElementById('notifBtn');
+      const adjustTitle = document.getElementById('adjustTitle');
+      const adjustHint = document.getElementById('adjustHint');
+      const customStartLabel = document.getElementById('customStartLabel');
+      const customStartTime = document.getElementById('customStartTime');
+      const applyCustomTimeBtn = document.getElementById('applyCustomTimeBtn');
+      const scheduleTitle = document.getElementById('scheduleTitle');
+      const stepsCount = document.getElementById('stepsCount');
+      const stepsList = document.getElementById('stepsList');
+      const ingredientsTitle = document.getElementById('ingredientsTitle');
+      const ingredientsHint = document.getElementById('ingredientsHint');
+      const scale1Btn = document.getElementById('scale1Btn');
+      const scale2Btn = document.getElementById('scale2Btn');
+      const ingredientList = document.getElementById('ingredientList');
+      const prepTitle = document.getElementById('prepTitle');
+      const prepHint = document.getElementById('prepHint');
+      const recipeStepsList = document.getElementById('recipeStepsList');
+      const toastEl = document.getElementById('toast');
+      const resetModal = document.getElementById('resetModal');
+      const resetModalTitle = document.getElementById('resetModalTitle');
+      const resetModalDesc = document.getElementById('resetModalDesc');
+      const cancelResetBtn = document.getElementById('cancelResetBtn');
+      const confirmResetBtn = document.getElementById('confirmResetBtn');
+
+      function t() {
+        return I18N[state.lang] || I18N.fr;
+      }
+
+      // Triple persistence: localStorage + sessionStorage + URL hash
+      function saveState() {
+        const serialized = JSON.stringify(state);
+        try { localStorage.setItem(STORAGE_KEY, serialized); } catch (e) {}
+        try { sessionStorage.setItem(STORAGE_KEY, serialized); } catch (e) {}
+        try {
+          const compact = btoa(unescape(encodeURIComponent(serialized)));
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', '#s=' + compact);
+          }
+        } catch (e) {}
+      }
+
+      function loadState() {
+        let parsed = null;
+        try {
+          const hash = window.location.hash || '';
+          if (hash.startsWith('#s=')) {
+            const decoded = decodeURIComponent(escape(atob(hash.slice(3))));
+            parsed = JSON.parse(decoded);
+          }
+        } catch (e) {}
+
+        if (!parsed) {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) parsed = JSON.parse(raw);
+          } catch (e) {}
+        }
+
+        if (!parsed) {
+          try {
+            const raw = sessionStorage.getItem(STORAGE_KEY);
+            if (raw) parsed = JSON.parse(raw);
+          } catch (e) {}
+        }
+
+        if (parsed && typeof parsed === 'object') {
+          state = {
+            lang: parsed.lang === 'en' ? 'en' : 'fr',
+            activeTab: parsed.activeTab === 'recipe' ? 'recipe' : 'timer',
+            scale: parsed.scale === 2 ? 2 : 1,
+            checkedIngredients: Array.isArray(parsed.checkedIngredients) ? parsed.checkedIngredients : [],
+            status: ['idle', 'running', 'paused', 'finished'].includes(parsed.status) ? parsed.status : 'idle',
+            startTimestamp: typeof parsed.startTimestamp === 'number' ? parsed.startTimestamp : null,
+            pausedElapsedMs: typeof parsed.pausedElapsedMs === 'number' ? Math.max(0, parsed.pausedElapsedMs) : 0,
+            checkedIds: Array.isArray(parsed.checkedIds) ? parsed.checkedIds : [],
+            triggeredIds: Array.isArray(parsed.triggeredIds) ? parsed.triggeredIds : [],
+            activeAlertId: typeof parsed.activeAlertId === 'number' ? parsed.activeAlertId : null,
+            muted: Boolean(parsed.muted)
+          };
+        }
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toastEl.classList.remove('show');
+        }, 3000);
+      }
+
+      function ensureAudioContext() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return null;
+        if (!audioCtx) {
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playChime(isFinal) {
+        if (state.muted) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+
+        const now = ctx.currentTime;
+        const notes = isFinal
+          ? [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5]
+          : [659.25, 880.0, 1046.5];
+        const spacing = isFinal ? 0.16 : 0.18;
+
+        notes.forEach((freq, idx) => {
+          const start = now + idx * spacing;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, start);
+
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.32, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.58);
+        });
+      }
+
+      function sendBrowserNotification(step) {
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            const tr = t();
+            const title = step.id === 8 ? tr.alertFinalTitle : tr.alertStepTitle(step.name[state.lang]);
+            new Notification(title, { body: tr.icsDesc });
+          }
+        } catch (e) {}
+      }
+
+      function startAlarmLoop(stepId) {
+        stopAlarmLoop();
+        const isFinal = stepId === 8;
+        playChime(isFinal);
+        alarmRepeatInterval = setInterval(() => {
+          if (state.activeAlertId !== null && !state.muted) {
+            playChime(isFinal);
+          }
+        }, 4200);
+      }
+
+      function stopAlarmLoop() {
+        if (alarmRepeatInterval) {
+          clearInterval(alarmRepeatInterval);
+          alarmRepeatInterval = null;
+        }
+      }
+
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) return;
+        try {
+          if (wakeLockSentinel) return;
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockBadge.style.display = 'inline-flex';
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            wakeLockBadge.style.display = 'none';
+          });
+        } catch (e) {
+          wakeLockBadge.style.display = 'none';
+        }
+      }
+
+      async function releaseWakeLock() {
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (e) {}
+          wakeLockSentinel = null;
+        }
+        wakeLockBadge.style.display = 'none';
+      }
+
+      function getElapsedMs() {
+        if (state.status === 'idle') return 0;
+        if (state.status === 'paused') return state.pausedElapsedMs;
+        if (state.status === 'finished') return TOTAL_MS;
+        if (state.status === 'running' && state.startTimestamp !== null) {
+          return Math.max(0, Date.now() - state.startTimestamp);
+        }
+        return 0;
+      }
+
+      function getEffectiveStartTimestamp() {
+        if (state.status === 'running' && state.startTimestamp !== null) {
+          return state.startTimestamp;
+        }
+        if (state.status === 'paused') {
+          return Date.now() - state.pausedElapsedMs;
+        }
+        if (state.status === 'finished' && state.startTimestamp !== null) {
+          return state.startTimestamp;
+        }
+        return Date.now();
+      }
+
+      function formatClock(ts) {
+        const d = new Date(ts);
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      }
+
+      function formatMMSS(ms) {
+        const totalSec = Math.max(0, Math.ceil(ms / 1000));
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        if (h > 0) {
+          return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        }
+        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      }
+
+      function formatHMS(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        return h + 'h ' + String(m).padStart(2, '0') + 'm ' + String(s).padStart(2, '0') + 's';
+      }
+
+      // Generate RFC 5545 .ics calendar file with 8 native alarms
+      function formatIcsUtc(date) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return (
+          date.getUTCFullYear() +
+          pad(date.getUTCMonth() + 1) +
+          pad(date.getUTCDate()) + 'T' +
+          pad(date.getUTCHours()) +
+          pad(date.getUTCMinutes()) +
+          pad(date.getUTCSeconds()) + 'Z'
+        );
+      }
+
+      function exportIcsCalendar() {
+        const tr = t();
+        const baseStartTs = getEffectiveStartTimestamp();
+        const nowStamp = formatIcsUtc(new Date());
+        const lines = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//SourdoughTimer//FermentationPain//FR',
+          'CALSCALE:GREGORIAN',
+          'METHOD:PUBLISH'
+        ];
+
+        STEPS.forEach((step) => {
+          const eventStart = new Date(baseStartTs + step.minutes * 60 * 1000);
+          const eventEnd = new Date(eventStart.getTime() + 5 * 60 * 1000);
+          const summary = tr.icsSummaryPrefix + step.name[state.lang];
+          lines.push(
+            'BEGIN:VEVENT',
+            'UID:sourdough-' + baseStartTs + '-step-' + step.id + '@fermentation-pain',
+            'DTSTAMP:' + nowStamp,
+            'DTSTART:' + formatIcsUtc(eventStart),
+            'DTEND:' + formatIcsUtc(eventEnd),
+            'SUMMARY:' + summary,
+            'DESCRIPTION:' + tr.icsDesc + ' (' + step.offsetLabel + ')',
+            'BEGIN:VALARM',
+            'ACTION:DISPLAY',
+            'DESCRIPTION:' + summary,
+            'TRIGGER:PT0M',
+            'END:VALARM',
+            'END:VEVENT'
+          );
+        });
+
+        lines.push('END:VCALENDAR');
+        const icsContent = lines.join('\r\n');
+        const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = state.lang === 'en' ? 'sourdough-timers-5h.ics' : 'fermentation-pain-5h.ics';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(tr.toastIcsExported);
+      }
+
+      function checkStepTriggers() {
+        if (state.status !== 'running') return;
+        const elapsedMs = getElapsedMs();
+        let newlyTriggered = null;
+
+        STEPS.forEach((step) => {
+          const stepMs = step.minutes * 60 * 1000;
+          if (elapsedMs >= stepMs && !state.triggeredIds.includes(step.id)) {
+            state.triggeredIds.push(step.id);
+            newlyTriggered = step;
+          }
+        });
+
+        if (newlyTriggered) {
+          state.activeAlertId = newlyTriggered.id;
+          startAlarmLoop(newlyTriggered.id);
+          sendBrowserNotification(newlyTriggered);
+          saveState();
+        }
+
+        if (elapsedMs >= TOTAL_MS && state.status === 'running') {
+          state.status = 'finished';
+          state.pausedElapsedMs = TOTAL_MS;
+          releaseWakeLock();
+          saveState();
+        }
+      }
+
+      function renderRecipe() {
+        const tr = t();
+        ingredientsTitle.textContent = tr.ingredientsTitle;
+        ingredientsHint.textContent = tr.ingredientsHint;
+        scale1Btn.textContent = tr.scale1;
+        scale2Btn.textContent = tr.scale2;
+        scale1Btn.classList.toggle('active', state.scale === 1);
+        scale2Btn.classList.toggle('active', state.scale === 2);
+        prepTitle.textContent = tr.prepTitle;
+        prepHint.textContent = tr.prepHint;
+
+        ingredientList.innerHTML = '';
+        INGREDIENTS.forEach((ing) => {
+          const isChecked = state.checkedIngredients.includes(ing.id);
+          const li = document.createElement('li');
+          li.className = 'ingredient-item' + (isChecked ? ' checked' : '');
+
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'step-checkbox';
+          cb.checked = isChecked;
+          cb.addEventListener('change', () => {
+            if (cb.checked) {
+              if (!state.checkedIngredients.includes(ing.id)) {
+                state.checkedIngredients.push(ing.id);
+              }
+            } else {
+              state.checkedIngredients = state.checkedIngredients.filter((x) => x !== ing.id);
+            }
+            saveState();
+            renderRecipe();
+          });
+
+          const textWrap = document.createElement('div');
+          const title = document.createElement('div');
+          title.className = 'ing-title';
+          title.textContent = ing.title(state.scale)[state.lang];
+
+          const detail = document.createElement('div');
+          detail.className = 'ing-detail';
+          detail.textContent = ing.detail(state.scale)[state.lang];
+
+          textWrap.appendChild(title);
+          textWrap.appendChild(detail);
+          li.appendChild(cb);
+          li.appendChild(textWrap);
+          ingredientList.appendChild(li);
+        });
+
+        recipeStepsList.innerHTML = '';
+        RECIPE_STEPS.forEach((rs) => {
+          const li = document.createElement('li');
+          li.className = 'recipe-step-card' + (rs.highlight ? ' highlight' : '');
+
+          const num = document.createElement('div');
+          num.className = 'recipe-step-num';
+          num.textContent = String(rs.num);
+
+          const body = document.createElement('div');
+          body.className = 'recipe-step-body';
+
+          const h3 = document.createElement('h3');
+          h3.textContent = rs.title[state.lang];
+
+          const p = document.createElement('p');
+          p.textContent = rs.body[state.lang];
+
+          body.appendChild(h3);
+          body.appendChild(p);
+
+          if (rs.highlight) {
+            const ctaWrap = document.createElement('div');
+            ctaWrap.className = 'recipe-step-cta';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chip-btn active';
+            btn.textContent = tr.goToTimer;
+            btn.addEventListener('click', () => switchTab('timer'));
+            ctaWrap.appendChild(btn);
+            body.appendChild(ctaWrap);
+          }
+
+          li.appendChild(num);
+          li.appendChild(body);
+          recipeStepsList.appendChild(li);
+        });
+      }
+
+      function renderSteps(elapsedMs, baseStartTs) {
+        const tr = t();
+        const nextStep = STEPS.find((s) => elapsedMs < s.minutes * 60 * 1000);
+        stepsList.innerHTML = '';
+
+        STEPS.forEach((step) => {
+          const stepMs = step.minutes * 60 * 1000;
+          const isChecked = state.checkedIds.includes(step.id);
+          const isReached = state.status !== 'idle' && elapsedMs >= stepMs;
+          const isCurrent = state.status !== 'idle' && nextStep && nextStep.id === step.id;
+          const isDue = isReached && !isChecked;
+          const stepName = step.name[state.lang];
+
+          const li = document.createElement('li');
+          li.className = 'step-item';
+          if (isChecked) {
+            li.classList.add('completed');
+          } else if (isDue) {
+            li.classList.add('due');
+          } else if (isCurrent) {
+            li.classList.add('current');
+          }
+
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'step-checkbox';
+          checkbox.checked = isChecked;
+          checkbox.setAttribute('aria-label', stepName);
+          checkbox.addEventListener('change', () => {
+            toggleStepCheck(step.id, checkbox.checked);
+          });
+
+          const main = document.createElement('div');
+          main.className = 'step-main';
+
+          const title = document.createElement('div');
+          title.className = 'step-name';
+          title.textContent = stepName;
+
+          const sub = document.createElement('div');
+          sub.className = 'step-sub';
+          if (isChecked) {
+            sub.textContent = step.offsetLabel + ' • ' + tr.stepValidated;
+          } else if (isDue) {
+            sub.textContent = step.offsetLabel + ' • ' + tr.stepReached;
+          } else if (isCurrent) {
+            sub.textContent = step.offsetLabel + ' • ' + tr.stepIn(formatMMSS(stepMs - elapsedMs));
+          } else {
+            sub.textContent = step.offsetLabel + ' (' + step.minutes + ' min)';
+          }
+
+          main.appendChild(title);
+          main.appendChild(sub);
+
+          const right = document.createElement('div');
+          right.className = 'step-right';
+
+          const clock = document.createElement('div');
+          clock.className = 'step-clock';
+          clock.textContent = formatClock(baseStartTs + stepMs);
+
+          const badge = document.createElement('span');
+          badge.className = 'step-badge';
+          if (isChecked) {
+            badge.classList.add('badge-done');
+            badge.textContent = tr.badgeDone;
+          } else if (isDue) {
+            badge.classList.add('badge-due');
+            badge.textContent = tr.badgeDue;
+          } else if (isCurrent) {
+            badge.classList.add('badge-current');
+            badge.textContent = tr.badgeCurrent;
+          } else {
+            badge.classList.add('badge-upcoming');
+            badge.textContent = tr.badgeUpcoming;
+          }
+
+          right.appendChild(clock);
+          right.appendChild(badge);
+
+          li.appendChild(checkbox);
+          li.appendChild(main);
+          li.appendChild(right);
+          stepsList.appendChild(li);
+        });
+
+        stepsCount.textContent = tr.validatedCount(state.checkedIds.length, STEPS.length);
+      }
+
+      function renderStaticTranslations() {
+        const tr = t();
+        document.documentElement.lang = state.lang;
+        document.title = tr.docTitle;
+        appTitle.textContent = tr.appTitle;
+        appSubtitle.textContent = tr.appSubtitle;
+        langFrBtn.classList.toggle('active', state.lang === 'fr');
+        langEnBtn.classList.toggle('active', state.lang === 'en');
+        testSoundBtn.textContent = tr.testSound;
+        tabTimerBtn.textContent = tr.tabTimer;
+        tabRecipeBtn.textContent = tr.tabRecipe;
+        ackAlertBtn.textContent = tr.ackBtn;
+        silenceAlertBtn.textContent = tr.silenceBtn;
+        elapsedLabel.textContent = tr.elapsedLabel;
+        remainingLabel.textContent = tr.remainingLabel;
+        resetBtn.textContent = tr.btnReset;
+        wakeLockBadge.textContent = tr.wakeLock;
+        lockscreenTitle.textContent = tr.lockscreenTitle;
+        lockscreenDesc.textContent = tr.lockscreenDesc;
+        exportIcsBtn.textContent = tr.exportIcs;
+        if ('Notification' in window && Notification.permission === 'granted') {
+          notifBtn.textContent = tr.notifOn;
+        } else {
+          notifBtn.textContent = tr.notifBtn;
+        }
+        adjustTitle.textContent = tr.adjustTitle;
+        adjustHint.textContent = tr.adjustHint;
+        customStartLabel.textContent = tr.customStartLabel;
+        applyCustomTimeBtn.textContent = tr.applyBtn;
+        scheduleTitle.textContent = tr.scheduleTitle;
+        resetModalTitle.textContent = tr.resetModalTitle;
+        resetModalDesc.textContent = tr.resetModalDesc;
+        cancelResetBtn.textContent = tr.cancelBtn;
+        confirmResetBtn.textContent = tr.confirmReset;
+      }
+
+      function renderTabs() {
+        const isTimer = state.activeTab === 'timer';
+        tabTimerBtn.classList.toggle('active', isTimer);
+        tabRecipeBtn.classList.toggle('active', !isTimer);
+        tabTimerBtn.setAttribute('aria-selected', String(isTimer));
+        tabRecipeBtn.setAttribute('aria-selected', String(!isTimer));
+        panelTimer.classList.toggle('active', isTimer);
+        panelRecipe.classList.toggle('active', !isTimer);
+      }
+
+      function render() {
+        const tr = t();
+        renderStaticTranslations();
+        renderTabs();
+
+        const elapsedMs = Math.min(getElapsedMs(), TOTAL_MS);
+        const remainingTotalMs = Math.max(0, TOTAL_MS - elapsedMs);
+        const baseStartTs = getEffectiveStartTimestamp();
+        const pct = Math.min(100, Math.max(0, (elapsedMs / TOTAL_MS) * 100));
+
+        muteBtn.setAttribute('aria-pressed', String(state.muted));
+        if (state.muted) {
+          muteBtn.textContent = tr.soundOff;
+          muteBtn.classList.add('muted');
+        } else {
+          muteBtn.textContent = tr.soundOn;
+          muteBtn.classList.remove('muted');
+        }
+
+        if (state.activeAlertId !== null) {
+          const alertStep = STEPS.find((s) => s.id === state.activeAlertId);
+          if (alertStep) {
+            alertTitle.textContent = alertStep.id === 8
+              ? tr.alertFinalTitle
+              : tr.alertStepTitle(alertStep.name[state.lang]);
+            alertSub.textContent = tr.alertSub(alertStep.offsetLabel, formatClock(baseStartTs + alertStep.minutes * 60 * 1000));
+            alertBanner.classList.add('visible');
+          }
+        } else {
+          alertBanner.classList.remove('visible');
+        }
+
+        statusPill.classList.remove('running', 'finished');
+        startPauseBtn.classList.remove('paused-state');
+
+        if (state.status === 'idle') {
+          statusText.textContent = tr.statusIdle;
+          startPauseBtn.textContent = tr.btnStart;
+        } else if (state.status === 'running') {
+          statusPill.classList.add('running');
+          statusText.textContent = tr.statusRunning;
+          startPauseBtn.textContent = tr.btnPause;
+        } else if (state.status === 'paused') {
+          statusText.textContent = tr.statusPaused;
+          startPauseBtn.textContent = tr.btnResume;
+          startPauseBtn.classList.add('paused-state');
+        } else {
+          statusPill.classList.add('finished');
+          statusText.textContent = tr.statusFinished;
+          startPauseBtn.textContent = tr.btnRestart;
+          startPauseBtn.classList.add('paused-state');
+        }
+
+        const nextStep = STEPS.find((s) => elapsedMs < s.minutes * 60 * 1000);
+        if (state.status === 'finished' || !nextStep) {
+          nextStepLabel.textContent = tr.allDoneTitle;
+          nextStepTime.textContent = tr.allDoneSub;
+          countdownDisplay.textContent = '00:00';
+          progressFill.classList.add('done');
+        } else {
+          const stepMs = nextStep.minutes * 60 * 1000;
+          const stepRemainingMs = stepMs - elapsedMs;
+          nextStepLabel.textContent = tr.nextStepPrefix + nextStep.name[state.lang];
+          nextStepTime.textContent = tr.scheduledAt(formatClock(baseStartTs + stepMs), nextStep.offsetLabel);
+          countdownDisplay.textContent = formatMMSS(stepRemainingMs);
+          progressFill.classList.remove('done');
+        }
+
+        progressFill.style.width = pct.toFixed(2) + '%';
+        progressTrack.setAttribute('aria-valuenow', String(Math.round(pct)));
+        elapsedDisplay.textContent = formatHMS(elapsedMs);
+        remainingTotalDisplay.textContent = formatHMS(remainingTotalMs);
+
+        startTimeMeta.textContent = state.status === 'idle'
+          ? tr.startEst(formatClock(baseStartTs))
+          : tr.startReal(formatClock(baseStartTs));
+        endTimeMeta.textContent = tr.endEst(formatClock(baseStartTs + TOTAL_MS));
+
+        renderSteps(elapsedMs, baseStartTs);
+      }
+
+      function switchTab(tabName) {
+        state.activeTab = tabName;
+        saveState();
+        renderTabs();
+        if (tabName === 'recipe') {
+          renderRecipe();
+        }
+      }
+
+      function setLanguage(lang) {
+        state.lang = lang === 'en' ? 'en' : 'fr';
+        saveState();
+        render();
+        renderRecipe();
+      }
+
+      function toggleStepCheck(stepId, isChecked) {
+        if (isChecked) {
+          if (!state.checkedIds.includes(stepId)) {
+            state.checkedIds.push(stepId);
+          }
+          if (state.activeAlertId === stepId) {
+            state.activeAlertId = null;
+            stopAlarmLoop();
+          }
+        } else {
+          state.checkedIds = state.checkedIds.filter((id) => id !== stepId);
+        }
+        saveState();
+        render();
+      }
+
+      function startTimer() {
+        const tr = t();
+        ensureAudioContext();
+        if (state.status === 'idle') {
+          state.startTimestamp = Date.now();
+          state.pausedElapsedMs = 0;
+          state.status = 'running';
+          requestWakeLock();
+          showToast(tr.toastStarted);
+        } else if (state.status === 'paused') {
+          state.startTimestamp = Date.now() - state.pausedElapsedMs;
+          state.status = 'running';
+          requestWakeLock();
+          showToast(tr.toastResumed);
+        } else if (state.status === 'running') {
+          state.pausedElapsedMs = getElapsedMs();
+          state.status = 'paused';
+          releaseWakeLock();
+          stopAlarmLoop();
+          showToast(tr.toastPaused);
+        } else if (state.status === 'finished') {
+          openResetModal();
+          return;
+        }
+        saveState();
+        render();
+      }
+
+      function shiftStartEarlier(minutes) {
+        const tr = t();
+        ensureAudioContext();
+        const shiftMs = minutes * 60 * 1000;
+        if (state.status === 'idle') {
+          state.startTimestamp = Date.now() - shiftMs;
+          state.pausedElapsedMs = shiftMs;
+          state.status = 'running';
+          requestWakeLock();
+        } else if (state.status === 'running') {
+          state.startTimestamp -= shiftMs;
+        } else if (state.status === 'paused') {
+          state.pausedElapsedMs = Math.min(TOTAL_MS, state.pausedElapsedMs + shiftMs);
+        } else {
+          return;
+        }
+
+        const elapsedMs = getElapsedMs();
+        STEPS.forEach((step) => {
+          if (elapsedMs >= step.minutes * 60 * 1000 && !state.triggeredIds.includes(step.id)) {
+            state.triggeredIds.push(step.id);
+          }
+        });
+
+        if (elapsedMs >= TOTAL_MS) {
+          state.status = 'finished';
+          state.pausedElapsedMs = TOTAL_MS;
+          releaseWakeLock();
+        }
+
+        saveState();
+        render();
+        showToast(tr.toastShifted(minutes));
+      }
+
+      function applyCustomStart() {
+        const tr = t();
+        const val = customStartTime.value;
+        if (!val || !val.includes(':')) {
+          showToast(tr.toastInvalidTime);
+          return;
+        }
+        ensureAudioContext();
+        const parts = val.split(':').map(Number);
+        const now = new Date();
+        const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), parts[0], parts[1], 0, 0);
+        if (candidate.getTime() > Date.now() + 60000) {
+          showToast(tr.toastFutureTime);
+          return;
+        }
+        const elapsedMs = Math.max(0, Date.now() - candidate.getTime());
+        state.startTimestamp = candidate.getTime();
+        state.pausedElapsedMs = Math.min(elapsedMs, TOTAL_MS);
+        state.triggeredIds = [];
+        STEPS.forEach((step) => {
+          if (elapsedMs >= step.minutes * 60 * 1000) {
+            state.triggeredIds.push(step.id);
+          }
+        });
+        state.activeAlertId = null;
+        stopAlarmLoop();
+
+        if (elapsedMs >= TOTAL_MS) {
+          state.status = 'finished';
+          releaseWakeLock();
+        } else {
+          state.status = 'running';
+          requestWakeLock();
+        }
+        saveState();
+        render();
+        showToast(tr.toastTimeSet(val));
+      }
+
+      function openResetModal() {
+        resetModal.classList.add('open');
+      }
+
+      function closeResetModal() {
+        resetModal.classList.remove('open');
+      }
+
+      function performReset() {
+        const tr = t();
+        stopAlarmLoop();
+        releaseWakeLock();
+        state = {
+          lang: state.lang,
+          activeTab: state.activeTab,
+          scale: state.scale,
+          checkedIngredients: state.checkedIngredients,
+          status: 'idle',
+          startTimestamp: null,
+          pausedElapsedMs: 0,
+          checkedIds: [],
+          triggeredIds: [],
+          activeAlertId: null,
+          muted: state.muted
+        };
+        saveState();
+        closeResetModal();
+        render();
+        showToast(tr.toastReset);
+      }
+
+      // Event listeners
+      langFrBtn.addEventListener('click', () => setLanguage('fr'));
+      langEnBtn.addEventListener('click', () => setLanguage('en'));
+      tabTimerBtn.addEventListener('click', () => switchTab('timer'));
+      tabRecipeBtn.addEventListener('click', () => switchTab('recipe'));
+
+      scale1Btn.addEventListener('click', () => {
+        state.scale = 1;
+        saveState();
+        renderRecipe();
+      });
+      scale2Btn.addEventListener('click', () => {
+        state.scale = 2;
+        saveState();
+        renderRecipe();
+      });
+
+      startPauseBtn.addEventListener('click', startTimer);
+
+      resetBtn.addEventListener('click', () => {
+        if (state.status === 'idle' && state.checkedIds.length === 0) {
+          showToast(t().toastAlreadyZero);
+          return;
+        }
+        openResetModal();
+      });
+
+      cancelResetBtn.addEventListener('click', closeResetModal);
+      confirmResetBtn.addEventListener('click', performReset);
+      resetModal.addEventListener('click', (e) => {
+        if (e.target === resetModal) closeResetModal();
+      });
+
+      testSoundBtn.addEventListener('click', () => {
+        if (state.muted) {
+          state.muted = false;
+          saveState();
+          render();
+        }
+        ensureAudioContext();
+        playChime(false);
+        showToast(t().toastSoundTested);
+      });
+
+      muteBtn.addEventListener('click', () => {
+        state.muted = !state.muted;
+        if (state.muted) {
+          stopAlarmLoop();
+        } else if (state.activeAlertId !== null) {
+          startAlarmLoop(state.activeAlertId);
+        }
+        saveState();
+        render();
+      });
+
+      ackAlertBtn.addEventListener('click', () => {
+        if (state.activeAlertId !== null) {
+          if (!state.checkedIds.includes(state.activeAlertId)) {
+            state.checkedIds.push(state.activeAlertId);
+          }
+          state.activeAlertId = null;
+          stopAlarmLoop();
+          saveState();
+          render();
+          showToast(t().toastStepAck);
+        }
+      });
+
+      silenceAlertBtn.addEventListener('click', () => {
+        stopAlarmLoop();
+        state.activeAlertId = null;
+        saveState();
+        render();
+        showToast(t().toastSilenced);
+      });
+
+      exportIcsBtn.addEventListener('click', exportIcsCalendar);
+
+      notifBtn.addEventListener('click', () => {
+        const tr = t();
+        if (!('Notification' in window)) {
+          showToast(tr.toastNotifUnsupported);
+          return;
+        }
+        if (Notification.permission === 'granted') {
+          showToast(tr.toastNotifEnabled);
+          return;
+        }
+        Notification.requestPermission().then((perm) => {
+          if (perm === 'granted') {
+            showToast(tr.toastNotifEnabled);
+            render();
+          } else {
+            showToast(tr.toastNotifDenied);
+          }
+        }).catch(() => {
+          showToast(tr.toastNotifUnsupported);
+        });
+      });
+
+      document.querySelectorAll('[data-shift-min]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mins = Number(btn.getAttribute('data-shift-min'));
+          if (mins > 0) shiftStartEarlier(mins);
+        });
+      });
+
+      applyCustomTimeBtn.addEventListener('click', applyCustomStart);
+
+      // Protect against accidental back/close while timer is running
+      window.addEventListener('beforeunload', (e) => {
+        if (state.status === 'running') {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          checkStepTriggers();
+          render();
+          if (state.status === 'running') {
+            requestWakeLock();
+          }
+        }
+      });
+
+      // Init
+      loadState();
+      customStartTime.value = formatClock(Date.now());
+      checkStepTriggers();
+      render();
+      renderRecipe();
+
+      if (state.status === 'running') {
+        requestWakeLock();
+      }
+      if (state.activeAlertId !== null && !state.muted) {
+        startAlarmLoop(state.activeAlertId);
+      }
+
+      clearInterval(tickInterval);
+      tickInterval = setInterval(() => {
+        checkStepTriggers();
+        render();
+      }, 500);
+    })();
+  </script>
+</body>
+</html>

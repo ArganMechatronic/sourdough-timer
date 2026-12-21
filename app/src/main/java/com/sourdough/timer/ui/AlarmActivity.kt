@@ -1,0 +1,221 @@
+package com.sourdough.timer.ui
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import com.sourdough.timer.SourdoughApp
+import com.sourdough.timer.alarm.AlarmPlaybackService
+import com.sourdough.timer.alarm.NotificationHelper
+import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TimeFormatting
+import com.sourdough.timer.data.findStepById
+import com.sourdough.timer.i18n.Strings
+import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTimerTheme
+import kotlinx.coroutines.launch
+
+class AlarmActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableLockScreenDisplay()
+
+        val app = application as SourdoughApp
+        val initialStepId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val scheduledAtMs = intent.getLongExtra(
+            NotificationHelper.EXTRA_SCHEDULED_AT,
+            System.currentTimeMillis()
+        )
+
+        setContent {
+            SourdoughTimerTheme {
+                val state by app.dataStore.stateFlow.collectAsState(initial = SourdoughState())
+                val strings = Strings.forLang(state.lang)
+                val stepId = state.activeAlertId ?: initialStepId
+                val step = findStepById(stepId)
+
+                val title = when {
+                    step == null -> strings.appTitle
+                    step.id == 8 -> strings.alertFinalTitle
+                    else -> strings.alertStepTitle(step.name(state.lang))
+                }
+                val subtitle = if (step != null) {
+                    strings.alertSub(step.offsetLabel, TimeFormatting.formatClock(scheduledAtMs))
+                } else {
+                    strings.notificationBody
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(SourdoughColors.Alert)
+                        .safeDrawingPadding()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
+
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 34.sp
+                        )
+
+                        Text(
+                            text = subtitle,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Button(
+                            onClick = { handleAcknowledge(app, stepId) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = SourdoughColors.Alert
+                            ),
+                            contentPadding = PaddingValues(vertical = 18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.ackBtn,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { handleSilence(app) },
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.15f),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(vertical = 16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = strings.silenceBtn,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleAcknowledge(app: SourdoughApp, stepId: Int) {
+        AlarmPlaybackService.stop(applicationContext)
+        lifecycleScope.launch {
+            app.dataStore.updateState { s ->
+                val newChecked = if (stepId > 0) s.checkedIds + stepId else s.checkedIds
+                s.copy(
+                    checkedIds = newChecked,
+                    activeAlertId = null
+                )
+            }
+            finish()
+        }
+    }
+
+    private fun handleSilence(app: SourdoughApp) {
+        AlarmPlaybackService.stop(applicationContext)
+        lifecycleScope.launch {
+            app.dataStore.updateState { s ->
+                s.copy(activeAlertId = null)
+            }
+            finish()
+        }
+    }
+
+    private fun enableLockScreenDisplay() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            keyguardManager.requestDismissKeyguard(this, null)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+}

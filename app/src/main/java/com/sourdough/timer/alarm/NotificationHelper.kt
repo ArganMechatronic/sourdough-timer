@@ -1,0 +1,205 @@
+package com.sourdough.timer.alarm
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.sourdough.timer.R
+import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.FermentationStep
+import com.sourdough.timer.data.TimeFormatting
+import com.sourdough.timer.i18n.Strings
+import com.sourdough.timer.ui.AlarmActivity
+import com.sourdough.timer.ui.MainActivity
+
+object NotificationHelper {
+    const val ALARM_CHANNEL_ID = "sourdough_alarm_channel_v1"
+    const val SILENT_ALARM_CHANNEL_ID = "sourdough_silent_alarm_channel_v1"
+    const val ALARM_NOTIFICATION_ID = 7001
+
+    const val ACTION_ALARM_TRIGGER = "com.sourdough.timer.ACTION_ALARM_TRIGGER"
+    const val ACTION_ACK_STEP = "com.sourdough.timer.ACTION_ACK_STEP"
+    const val ACTION_SILENCE_ALARM = "com.sourdough.timer.ACTION_SILENCE_ALARM"
+
+    const val EXTRA_STEP_ID = "extra_step_id"
+    const val EXTRA_SCHEDULED_AT = "extra_scheduled_at"
+    const val EXTRA_MUTED = "extra_muted"
+    const val EXTRA_LANG = "extra_lang"
+
+    private val VIBRATION_PATTERN = longArrayOf(0, 500, 250, 500, 250, 700)
+
+    fun ensureChannels(context: Context, lang: AppLanguage = AppLanguage.FR) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val tr = Strings.forLang(lang)
+
+        val alarmSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val alarmChannel = NotificationChannel(
+            ALARM_CHANNEL_ID,
+            tr.notificationChannelName,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = tr.notificationChannelDesc
+            enableVibration(true)
+            vibrationPattern = VIBRATION_PATTERN
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setBypassDnd(true)
+            setSound(alarmSoundUri, audioAttrs)
+        }
+        manager.createNotificationChannel(alarmChannel)
+
+        val silentChannel = NotificationChannel(
+            SILENT_ALARM_CHANNEL_ID,
+            tr.notificationSilentChannelName,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = tr.notificationChannelDesc
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(null, null)
+        }
+        manager.createNotificationChannel(silentChannel)
+    }
+
+    fun canPostNotifications(context: Context): Boolean {
+        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        return runtimeGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun buildAlarmNotification(
+        context: Context,
+        step: FermentationStep,
+        scheduledAtMs: Long,
+        lang: AppLanguage,
+        muted: Boolean,
+        audioHandledByService: Boolean
+    ): Notification {
+        ensureChannels(context, lang)
+        val tr = Strings.forLang(lang)
+        val channelId = if (muted) SILENT_ALARM_CHANNEL_ID else ALARM_CHANNEL_ID
+
+        val title = if (step.id == 8) {
+            tr.alertFinalTitle
+        } else {
+            tr.alertStepTitle(step.name(lang))
+        }
+        val subtitle = tr.alertSub(step.offsetLabel, TimeFormatting.formatClock(scheduledAtMs))
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            100,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val fullScreenIntent = Intent(context, AlarmActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_STEP_ID, step.id)
+            putExtra(EXTRA_SCHEDULED_AT, scheduledAtMs)
+        }
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            context,
+            200 + step.id,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val ackIntent = Intent(context, AlarmActionReceiver::class.java).apply {
+            action = ACTION_ACK_STEP
+            putExtra(EXTRA_STEP_ID, step.id)
+        }
+        val ackPendingIntent = PendingIntent.getBroadcast(
+            context,
+            300 + step.id,
+            ackIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val silenceIntent = Intent(context, AlarmActionReceiver::class.java).apply {
+            action = ACTION_SILENCE_ALARM
+            putExtra(EXTRA_STEP_ID, step.id)
+        }
+        val silencePendingIntent = PendingIntent.getBroadcast(
+            context,
+            400 + step.id,
+            silenceIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$subtitle\n${tr.notificationBody}"))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(contentPendingIntent)
+            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .addAction(0, "✓ ${tr.ackBtn}", ackPendingIntent)
+            .addAction(0, tr.silenceBtn, silencePendingIntent)
+
+        if (audioHandledByService) {
+            builder.setSilent(true)
+        }
+
+        val notification = builder.build()
+        if (!muted && !audioHandledByService) {
+            notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        }
+        return notification
+    }
+
+    fun showFallbackNotification(
+        context: Context,
+        step: FermentationStep,
+        scheduledAtMs: Long,
+        lang: AppLanguage,
+        muted: Boolean
+    ) {
+        if (!canPostNotifications(context)) return
+        val notification = buildAlarmNotification(
+            context = context,
+            step = step,
+            scheduledAtMs = scheduledAtMs,
+            lang = lang,
+            muted = muted,
+            audioHandledByService = false
+        )
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(ALARM_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelAlarmNotification(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(ALARM_NOTIFICATION_ID)
+    }
+}
