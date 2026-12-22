@@ -81,7 +81,28 @@ data class AppStrings(
     val toastFutureTime: String,
     val toastTimeSet: (String) -> String,
     val toastNotifEnabled: String,
-    val toastNotifDenied: String
+    val toastNotifDenied: String,
+    val ongoingChannelName: String,
+    val ongoingChannelDesc: String,
+    val ongoingTitle: String,
+    val ongoingPausedSubtitle: String,
+    val ongoingInProgress: String,
+    val ongoingNextStepSubtitle: (String, String) -> String,
+    val notifActionPause: String,
+    val notifActionResume: String,
+    val feedReminderChannelName: String,
+    val feedReminderChannelDesc: String,
+    val feedReminderNotifTitle: String,
+    val feedReminderNotifBody: String,
+    val feedReminderFedAction: String,
+    val feedReminderChipLabel: (Boolean, String) -> String,
+    val feedReminderDialogTitle: String,
+    val feedReminderDialogDesc: String,
+    val feedReminderEnableLabel: String,
+    val feedReminderTimeLabel: String,
+    val saveBtn: String,
+    val toastFeedReminderSaved: (String) -> String,
+    val toastFeedReminderDisabled: String
 )
 
 object Strings {
@@ -164,7 +185,28 @@ object Strings {
         toastFutureTime = "Choisis une heure de départ déjà passée ou actuelle.",
         toastTimeSet = { v -> "Départ réglé à $v." },
         toastNotifEnabled = "Notifications activées !",
-        toastNotifDenied = "Notifications refusées dans les réglages Android."
+        toastNotifDenied = "Notifications refusées dans les réglages Android.",
+        ongoingChannelName = "Cuisson en cours",
+        ongoingChannelDesc = "Barre média persistante pendant une panification active.",
+        ongoingTitle = "Panification en cours",
+        ongoingPausedSubtitle = "En pause",
+        ongoingInProgress = "Fermentation en cours",
+        ongoingNextStepSubtitle = { step, clock -> "Prochain : $step ($clock)" },
+        notifActionPause = "Pause",
+        notifActionResume = "Reprendre",
+        feedReminderChannelName = "Rappel quotidien du levain",
+        feedReminderChannelDesc = "Rappel quotidien pour nourrir le levain.",
+        feedReminderNotifTitle = "Nourrir le levain",
+        feedReminderNotifBody = "C'est l'heure du rafraîchi quotidien de ton levain.",
+        feedReminderFedAction = "Nourri",
+        feedReminderChipLabel = { enabled, hhmm -> if (enabled) "Levain $hhmm" else "Levain désactivé" },
+        feedReminderDialogTitle = "Rappel quotidien du levain",
+        feedReminderDialogDesc = "Programme une notification quotidienne pour penser à nourrir ton levain.",
+        feedReminderEnableLabel = "Activer le rappel quotidien",
+        feedReminderTimeLabel = "Heure du rappel",
+        saveBtn = "Enregistrer",
+        toastFeedReminderSaved = { hhmm -> "Rappel du levain programmé à $hhmm." },
+        toastFeedReminderDisabled = "Rappel quotidien du levain désactivé."
     )
 
     private val en = AppStrings(
@@ -246,7 +288,28 @@ object Strings {
         toastFutureTime = "Please choose a current or past start time.",
         toastTimeSet = { v -> "Start time set to $v." },
         toastNotifEnabled = "Notifications enabled!",
-        toastNotifDenied = "Notifications are disabled in Android settings."
+        toastNotifDenied = "Notifications are disabled in Android settings.",
+        ongoingChannelName = "Ongoing bake",
+        ongoingChannelDesc = "Persistent media bar while a sourdough bake is active.",
+        ongoingTitle = "Sourdough bake in progress",
+        ongoingPausedSubtitle = "Paused",
+        ongoingInProgress = "Fermentation running",
+        ongoingNextStepSubtitle = { step, clock -> "Next: $step ($clock)" },
+        notifActionPause = "Pause",
+        notifActionResume = "Resume",
+        feedReminderChannelName = "Daily starter feed reminder",
+        feedReminderChannelDesc = "Daily reminder notification to feed your sourdough starter.",
+        feedReminderNotifTitle = "Feed your sourdough starter",
+        feedReminderNotifBody = "Time for your starter's daily refresh.",
+        feedReminderFedAction = "Fed",
+        feedReminderChipLabel = { enabled, hhmm -> if (enabled) "Feed $hhmm" else "Feed off" },
+        feedReminderDialogTitle = "Daily Starter Feed Reminder",
+        feedReminderDialogDesc = "Schedule a daily notification reminding you to feed your sourdough starter.",
+        feedReminderEnableLabel = "Enable daily reminder",
+        feedReminderTimeLabel = "Reminder time",
+        saveBtn = "Save",
+        toastFeedReminderSaved = { hhmm -> "Starter feed reminder set for $hhmm." },
+        toastFeedReminderDisabled = "Daily starter feed reminder disabled."
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

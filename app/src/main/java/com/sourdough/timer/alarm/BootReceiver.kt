@@ -26,32 +26,44 @@ class BootReceiver : BroadcastReceiver() {
                 val nowMs = System.currentTimeMillis()
 
                 val current = dataStore.getCurrentState()
-                if (current.status != TimerStatus.RUNNING || current.startTimestamp == null) {
-                    return@launch
+                if (current.feedReminderEnabled) {
+                    scheduler.scheduleFeedReminder(current, nowMs)
+                } else {
+                    scheduler.cancelFeedReminder()
                 }
 
-                val elapsedMs = current.elapsedMs(nowMs)
-                val passedStepIds = FERMENTATION_STEPS
-                    .filter { elapsedMs >= it.offsetMs }
-                    .map { it.id }
-                    .toSet()
+                val recoveredState = if (current.status == TimerStatus.RUNNING && current.startTimestamp != null) {
+                    val elapsedMs = current.elapsedMs(nowMs)
+                    val passedStepIds = FERMENTATION_STEPS
+                        .filter { elapsedMs >= it.offsetMs }
+                        .map { it.id }
+                        .toSet()
 
-                val updated = dataStore.updateState { state ->
-                    val mergedTriggered = state.triggeredIds + passedStepIds
-                    if (elapsedMs >= TOTAL_MS) {
-                        state.copy(
-                            status = TimerStatus.FINISHED,
-                            pausedElapsedMs = TOTAL_MS,
-                            triggeredIds = mergedTriggered
-                        )
-                    } else {
-                        state.copy(triggeredIds = mergedTriggered)
+                    val updated = dataStore.updateState { state ->
+                        val mergedTriggered = state.triggeredIds + passedStepIds
+                        if (elapsedMs >= TOTAL_MS) {
+                            state.copy(
+                                status = TimerStatus.FINISHED,
+                                pausedElapsedMs = TOTAL_MS,
+                                triggeredIds = mergedTriggered
+                            )
+                        } else {
+                            state.copy(triggeredIds = mergedTriggered)
+                        }
                     }
+
+                    if (updated.status == TimerStatus.RUNNING) {
+                        scheduler.scheduleAlarmsForState(updated, nowMs)
+                    }
+                    updated
+                } else {
+                    current
                 }
 
-                if (updated.status == TimerStatus.RUNNING) {
-                    scheduler.scheduleAlarmsForState(updated, nowMs)
-                }
+                NotificationHelper.updateOngoingBakeNotification(
+                    appContext,
+                    buildOngoingBakeSummary(recoveredState, nowMs)
+                )
             } finally {
                 pendingResult.finish()
             }

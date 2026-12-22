@@ -191,9 +191,13 @@ private fun SourdoughAppRoot(
                     strings = strings,
                     lang = state.lang,
                     muted = state.muted,
+                    feedReminderEnabled = state.feedReminderEnabled,
+                    feedReminderHour = state.feedReminderHour,
+                    feedReminderMinute = state.feedReminderMinute,
                     onLanguageSelected = viewModel::setLanguage,
                     onTestSound = viewModel::testSound,
-                    onToggleMute = viewModel::toggleMute
+                    onToggleMute = viewModel::toggleMute,
+                    onUpdateFeedReminder = viewModel::updateFeedReminder
                 )
 
                 SegmentedTabs(

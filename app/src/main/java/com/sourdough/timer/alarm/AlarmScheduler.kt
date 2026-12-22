@@ -8,6 +8,8 @@ import android.os.Build
 import com.sourdough.timer.data.FERMENTATION_STEPS
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
+import java.util.Calendar
+import java.util.TimeZone
 
 class AlarmScheduler(private val context: Context) {
 
@@ -22,7 +24,7 @@ class AlarmScheduler(private val context: Context) {
     }
 
     fun scheduleAlarmsForState(state: SourdoughState, nowMs: Long = System.currentTimeMillis()) {
-        cancelAllAlarms()
+        cancelBakeAlarms()
 
         val startTs = state.startTimestamp ?: return
         if (state.status != TimerStatus.RUNNING) return
@@ -33,54 +35,127 @@ class AlarmScheduler(private val context: Context) {
             val triggerAtMs = startTs + step.offsetMs
             if (triggerAtMs <= nowMs) continue
 
-            val pendingIntent = createStepPendingIntent(step.id, triggerAtMs)
-            try {
-                if (canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAtMs,
-                        pendingIntent
-                    )
-                } else {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAtMs,
-                        pendingIntent
-                    )
-                }
-            } catch (_: SecurityException) {
+            val pendingIntent = createStepPendingIntent(context, step.id, triggerAtMs)
+            scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+        }
+    }
+
+    fun scheduleFeedReminder(state: SourdoughState, nowMs: Long = System.currentTimeMillis()) {
+        if (!state.feedReminderEnabled) {
+            cancelFeedReminder()
+            return
+        }
+        val triggerAtMs = computeNextFeedReminderAtMs(
+            nowMs = nowMs,
+            hour = state.feedReminderHour,
+            minute = state.feedReminderMinute
+        )
+        val pendingIntent = createFeedReminderPendingIntent(context)
+        scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+    }
+
+    fun cancelBakeAlarms() {
+        cancelBakeAlarms(context)
+    }
+
+    fun cancelFeedReminder() {
+        cancelFeedReminder(context)
+    }
+
+    private fun scheduleWakeupAlarm(triggerAtMs: Long, pendingIntent: PendingIntent) {
+        try {
+            if (canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMs,
+                    pendingIntent
+                )
+            } else {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerAtMs,
                     pendingIntent
                 )
             }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMs,
+                pendingIntent
+            )
         }
-    }
-
-    fun cancelAllAlarms() {
-        for (step in FERMENTATION_STEPS) {
-            val pendingIntent = createStepPendingIntent(step.id, 0L)
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
-        }
-    }
-
-    private fun createStepPendingIntent(stepId: Int, scheduledAtMs: Long): PendingIntent {
-        val intent = Intent(context, FermentationAlarmReceiver::class.java).apply {
-            action = NotificationHelper.ACTION_ALARM_TRIGGER
-            putExtra(NotificationHelper.EXTRA_STEP_ID, stepId)
-            putExtra(NotificationHelper.EXTRA_SCHEDULED_AT, scheduledAtMs)
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            REQUEST_CODE_BASE + stepId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
     }
 
     companion object {
         private const val REQUEST_CODE_BASE = 9000
+        const val FEED_REMINDER_REQUEST_CODE = 9100
+        const val ACTION_FEED_REMINDER_TRIGGER = "com.sourdough.timer.ACTION_FEED_REMINDER_TRIGGER"
+
+        fun computeNextFeedReminderAtMs(
+            nowMs: Long,
+            hour: Int,
+            minute: Int,
+            timeZone: TimeZone = TimeZone.getDefault()
+        ): Long {
+            val safeHour = hour.coerceIn(0, 23)
+            val safeMinute = minute.coerceIn(0, 59)
+            val calendar = Calendar.getInstance(timeZone).apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, safeHour)
+                set(Calendar.MINUTE, safeMinute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (calendar.timeInMillis <= nowMs + 1000L) {
+                calendar.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            return calendar.timeInMillis
+        }
+
+        fun cancelBakeAlarms(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            for (step in FERMENTATION_STEPS) {
+                val pendingIntent = createStepPendingIntent(context, step.id, 0L)
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        }
+
+        fun cancelFeedReminder(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pendingIntent = createFeedReminderPendingIntent(context)
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
+
+        private fun createStepPendingIntent(
+            context: Context,
+            stepId: Int,
+            scheduledAtMs: Long
+        ): PendingIntent {
+            val intent = Intent(context, FermentationAlarmReceiver::class.java).apply {
+                action = NotificationHelper.ACTION_ALARM_TRIGGER
+                putExtra(NotificationHelper.EXTRA_STEP_ID, stepId)
+                putExtra(NotificationHelper.EXTRA_SCHEDULED_AT, scheduledAtMs)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                REQUEST_CODE_BASE + stepId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun createFeedReminderPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, FeedReminderReceiver::class.java).apply {
+                action = ACTION_FEED_REMINDER_TRIGGER
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                FEED_REMINDER_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
     }
 }

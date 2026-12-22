@@ -86,7 +86,10 @@ data class SourdoughState(
     val checkedIds: Set<Int> = emptySet(),
     val triggeredIds: Set<Int> = emptySet(),
     val activeAlertId: Int? = null,
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    val feedReminderEnabled: Boolean = true,
+    val feedReminderHour: Int = 9,
+    val feedReminderMinute: Int = 0
 ) {
     fun elapsedMs(nowMs: Long): Long = when (status) {
         TimerStatus.IDLE -> 0L
