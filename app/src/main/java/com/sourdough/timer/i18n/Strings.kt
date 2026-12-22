@@ -3,6 +3,41 @@ package com.sourdough.timer.i18n
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.ThemeMode
 
+data class CrumbExtraStrings(
+    // Stage info dialog (R2)
+    val stageInfoDesc: String,
+    val prepTipsTitle: String,
+    val prepFlourTip: (Int, Int, Int) -> String,
+    val prepStarterTip: (Int, Int, Int, Int) -> String,
+    val bulkFoldTip: String,
+    // Ringtone picker (R3)
+    val settingsRingtoneLabel: String,
+    val settingsRingtonePickerTitle: String,
+    val defaultRingtoneLabel: String,
+    val toastRingtoneUpdated: (String) -> String,
+    val toastRingtoneReset: String,
+    // Local SQLite server & sync (R5)
+    val settingsServerLabel: String,
+    val serverDialogTitle: String,
+    val serverUrlLabel: String,
+    val serverUrlHint: String,
+    val serverTestConnectionBtn: String,
+    val serverSyncAllBtn: String,
+    val serverStatusConnected: (Int) -> String,
+    val serverStatusChecking: String,
+    val serverStatusOffline: (String) -> String,
+    val syncStatusIdle: String,
+    val syncStatusSyncing: String,
+    val syncStatusSynced: String,
+    val syncStatusFailed: String,
+    val syncNowBtn: String,
+    val bakeNameLabel: String,
+    val bakeNameHint: String,
+    val toastServerSaved: String,
+    val toastSyncSuccess: (Int) -> String,
+    val toastSyncFailed: (String) -> String
+)
+
 data class AppStrings(
     val appTitle: String,
     val appSubtitle: String,
@@ -229,8 +264,40 @@ data class AppStrings(
     val ovenPauseConfirmTitle: String,
     val ovenPauseConfirmDesc: String,
     val ovenKeepRunningBtn: String,
-    val statusOvenPaused: String
+    val statusOvenPaused: String,
+    val extras: CrumbExtraStrings
 ) {
+    // Delegated accessors keeping AppStrings constructor under JVM 255-arg limit
+    val stageInfoDesc: String get() = extras.stageInfoDesc
+    val prepTipsTitle: String get() = extras.prepTipsTitle
+    val prepFlourTip: (Int, Int, Int) -> String get() = extras.prepFlourTip
+    val prepStarterTip: (Int, Int, Int, Int) -> String get() = extras.prepStarterTip
+    val bulkFoldTip: String get() = extras.bulkFoldTip
+    val settingsRingtoneLabel: String get() = extras.settingsRingtoneLabel
+    val settingsRingtonePickerTitle: String get() = extras.settingsRingtonePickerTitle
+    val defaultRingtoneLabel: String get() = extras.defaultRingtoneLabel
+    val toastRingtoneUpdated: (String) -> String get() = extras.toastRingtoneUpdated
+    val toastRingtoneReset: String get() = extras.toastRingtoneReset
+    val settingsServerLabel: String get() = extras.settingsServerLabel
+    val serverDialogTitle: String get() = extras.serverDialogTitle
+    val serverUrlLabel: String get() = extras.serverUrlLabel
+    val serverUrlHint: String get() = extras.serverUrlHint
+    val serverTestConnectionBtn: String get() = extras.serverTestConnectionBtn
+    val serverSyncAllBtn: String get() = extras.serverSyncAllBtn
+    val serverStatusConnected: (Int) -> String get() = extras.serverStatusConnected
+    val serverStatusChecking: String get() = extras.serverStatusChecking
+    val serverStatusOffline: (String) -> String get() = extras.serverStatusOffline
+    val syncStatusIdle: String get() = extras.syncStatusIdle
+    val syncStatusSyncing: String get() = extras.syncStatusSyncing
+    val syncStatusSynced: String get() = extras.syncStatusSynced
+    val syncStatusFailed: String get() = extras.syncStatusFailed
+    val syncNowBtn: String get() = extras.syncNowBtn
+    val bakeNameLabel: String get() = extras.bakeNameLabel
+    val bakeNameHint: String get() = extras.bakeNameHint
+    val toastServerSaved: String get() = extras.toastServerSaved
+    val toastSyncSuccess: (Int) -> String get() = extras.toastSyncSuccess
+    val toastSyncFailed: (String) -> String get() = extras.toastSyncFailed
+
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
         ThemeMode.LIGHT -> themeLight
@@ -240,8 +307,8 @@ data class AppStrings(
 
 object Strings {
     private val fr = AppStrings(
-        appTitle = "Levain & Fournil",
-        appSubtitle = "Compagnon de panification au levain",
+        appTitle = "Crumb",
+        appSubtitle = "",
         soundOn = "Son",
         soundOff = "Muet",
         themeSystem = "Auto",
@@ -262,23 +329,23 @@ object Strings {
         btnStart = "Démarrer",
         btnPause = "Pause",
         btnResume = "Reprendre",
-        btnRestart = "Terminé (Relancer)",
+        btnRestart = "Relancer",
         btnReset = "Réinitialiser",
         elapsedLabel = "Écoulé :",
-        remainingLabel = "Restant (5h) :",
+        remainingLabel = "Restant :",
         expectedFinishLabel = "Fin prévue",
-        expectedFinishSub = "Fin de fermentation (5h)",
+        expectedFinishSub = "Fin de fermentation",
         scheduleTitle = "Programme de fermentation",
         validatedCount = { n, total -> "$n / $total validées" },
-        ingredientsTitle = "Ingrédients (Recette Tom Cooks)",
-        ingredientsHint = "Coche chaque ingrédient au fur et à mesure",
+        ingredientsTitle = "Ingrédients",
+        ingredientsHint = "Cochez chaque ingrédient",
         scale1 = "1 pain",
         scale2 = "2 pains",
         prepTitle = "Étapes de préparation",
         prepHint = "Du levain jusqu'au refroidissement",
         goToTimer = "Ouvrir le minuteur",
         nextStepPrefix = "Prochaine étape : ",
-        scheduledAt = { clock, off -> "Prévue à $clock ($off)" },
+        scheduledAt = { clock, off -> "Prévue à $clock • $off" },
         allDoneTitle = "Toutes les étapes sont terminées",
         allDoneSub = "Ta pâte est prête pour le façonnage !",
         startEst = { c -> "Départ estimé : $c" },
@@ -294,9 +361,9 @@ object Strings {
         alertStepTitle = { name -> "$name — C'est le moment !" },
         alertSub = { off, clock -> "Jalon $off atteint à $clock" },
         notificationChannelName = "Alarmes de fermentation",
-        notificationChannelDesc = "Alarmes sonores pour les 7 rabats et la fin de fermentation (5h).",
+        notificationChannelDesc = "Alarmes sonores pour les rabats et la fin de fermentation.",
         notificationSilentChannelName = "Notifications silencieuses",
-        notificationBody = "Rappel de fermentation au levain (session 5h).",
+        notificationBody = "Rappel de fermentation au levain.",
         resetModalTitle = "Réinitialiser la panification ?",
         resetModalDesc = "La progression en cours et les alarmes programmées seront remises à zéro.",
         cancelBtn = "Annuler",
@@ -311,15 +378,15 @@ object Strings {
         toastNotifEnabled = "Notifications activées !",
         toastNotifDenied = "Notifications refusées dans les réglages Android.",
         ongoingChannelName = "Cuisson en cours",
-        ongoingChannelDesc = "Barre média persistante pendant une panification active.",
+        ongoingChannelDesc = "Minuteur persistant pendant une panification active.",
         ongoingTitle = "Panification en cours",
         ongoingPausedSubtitle = "En pause",
         ongoingInProgress = "Fermentation en cours",
-        ongoingNextStepSubtitle = { step, clock -> "Prochain : $step ($clock)" },
-        ongoingFirstShapingSubtitle = { clock -> "1er façonnage • fin à $clock" },
-        ongoingSecondShapingSubtitle = "2e façonnage (banneton)",
-        ongoingColdProofSubtitle = "Repos au froid (frigo)",
-        ongoingOvenPhaseSubtitle = { phase, temp, clock -> "$phase (${temp}°C) • fin à $clock" },
+        ongoingNextStepSubtitle = { step, clock -> "Prochain : $step • $clock" },
+        ongoingFirstShapingSubtitle = { clock -> "Façonnage • fin à $clock" },
+        ongoingSecondShapingSubtitle = "Banneton",
+        ongoingColdProofSubtitle = "Repos au froid",
+        ongoingOvenPhaseSubtitle = { phase, temp, clock -> "$phase • ${temp}°C • fin à $clock" },
         notifActionPause = "Pause",
         notifActionResume = "Reprendre",
         feedReminderChannelName = "Rappel quotidien du levain",
@@ -335,7 +402,7 @@ object Strings {
         saveBtn = "Enregistrer",
         toastFeedReminderSaved = { hhmm -> "Rappel du levain programmé à $hhmm." },
         toastFeedReminderDisabled = "Rappel quotidien du levain désactivé.",
-        flourAmountLabel = "Farine totale (g)",
+        flourAmountLabel = "Farine totale",
         flourInputHint = "100 – 10000 g",
         loafCountLabel = "Nombre de pains",
         loafSingleWeightReadout = { loaves, singleG, totalG ->
@@ -348,16 +415,16 @@ object Strings {
         scalingLockedNote = "Réinitialisez la cuisson en cours pour modifier la farine ou le nombre de pains.",
         stagePrepShort = "Prépa",
         stageBulkShort = "Pointage",
-        stageShape1Short = "Boule",
+        stageShape1Short = "Façonnage",
         stageShape2Short = "Banneton",
         stageFridgeShort = "Frigo",
         stageBakeShort = "Four",
         stageCoolShort = "Grille",
         stageDoneShort = "Fini",
-        remainingGenericLabel = { dur -> "Restant ($dur) :" },
-        expectedFinishGenericBulkSub = { dur -> "Fin de fermentation ($dur)" },
+        remainingGenericLabel = { _ -> "Restant :" },
+        expectedFinishGenericBulkSub = { dur -> "Fin de fermentation • $dur" },
         expectedFinishRestLabel = "Fin du repos",
-        expectedFinishRestSub = { min -> "Détente en boule ($min min)" },
+        expectedFinishRestSub = { _ -> "Détente après façonnage" },
         expectedFinishNextStepLabel = "Prochaine étape",
         expectedFinishSecondShapingTarget = "Mettre en banneton et au frigo",
         expectedFinishFridgeLabel = "Fenêtre frigo",
@@ -365,30 +432,30 @@ object Strings {
         expectedFinishOvenLabel = "Fin de cuisson",
         expectedFinishOvenSub = { totalRem -> "Cuisson totale restante : $totalRem" },
         expectedFinishCompletedLabel = "Cuisson terminée",
-        proceedFirstShapingBtn = "Passer au 1er façonnage",
-        firstShapingTitle = "1er façonnage (mise en boule)",
-        firstShapingDesc = { min -> "Façonnez la pâte en boule, couvrez et laissez reposer $min min." },
-        firstShapingWaitLabel = { min -> "Repos en boule ($min min)" },
-        firstShapingDoneTitle = "Détente en boule terminée",
-        firstShapingDoneSub = "La pâte est prête pour le façonnage final en banneton.",
-        proceedSecondShapingBtn = "Passer au façonnage banneton",
-        secondShapingTitle = "2e façonnage (banneton)",
+        proceedFirstShapingBtn = "Passer au façonnage",
+        firstShapingTitle = "Façonnage",
+        firstShapingDesc = { min -> "Façonnez la pâte, couvrez et laissez reposer $min min." },
+        firstShapingWaitLabel = { min -> "Repos couvert • $min min" },
+        firstShapingDoneTitle = "Détente terminée",
+        firstShapingDoneSub = "La pâte est prête pour le façonnage en banneton.",
+        proceedSecondShapingBtn = "Passer au banneton",
+        secondShapingTitle = "Banneton",
         secondShapingDesc = "Façonnez votre pâton en tension et placez-le dans le banneton fariné avant le réfrigérateur.",
         secondShapingStep1 = { loaves, singleG ->
             if (loaves > 1) {
-                "Façonnez les $loaves pâtons (~${singleG}g chacun) en bâtard ou en boule."
+                "Façonnez les $loaves pâtons (~${singleG}g chacun) en bâtard ou en miche."
             } else {
-                "Façonnez le pâton en bâtard ou en boule bien tendue."
+                "Façonnez le pâton en bâtard ou en miche bien tendue."
             }
         },
-        secondShapingStep2 = "Placez soudure vers le haut dans un banneton fariné (farine de riz recommandée) et couvrez.",
-        putInFridgeBtn = "Mettre au frigo (Lancer le chronomètre)",
-        coldProofTitle = "Repos au froid (Frigo)",
+        secondShapingStep2 = "Placez soudure vers le haut dans un banneton fariné, farine de riz recommandée, et couvrez.",
+        putInFridgeBtn = "Mettre au frigo",
+        coldProofTitle = "Repos au froid",
         coldProofDesc = "Le chronomètre mesure le temps écoulé au réfrigérateur, même si l'app est fermée ou redémarrée.",
         coldProofElapsedLabel = "Temps au réfrigérateur",
         coldProofWindowLabel = "Fenêtre recommandée : 8h à 24h",
         coldProofStatusUnder = "Moins de 8h — fermentation lente en cours",
-        coldProofStatusOptimal = "Fenêtre optimale (8h–24h) — prêt pour la cuisson",
+        coldProofStatusOptimal = "Optimal 8h–24h — prêt pour la cuisson",
         coldProofStatusOver = "Plus de 24h — enfournez rapidement",
         coldProofStartedAt = { clock -> "Mis au frigo à $clock" },
         startBakingBtn = "Démarrer la cuisson",
@@ -408,7 +475,7 @@ object Strings {
         startNextPhaseBtn = "Démarrer l'étape suivante",
         finishBakeBtn = "Terminer la cuisson",
         bakingMultiLoafNote = { loaves, singleG ->
-            "Note ($loaves pains • ~${singleG}g/pain) : cuisez en fournées successives ou avec plusieurs cocottes."
+            "Fournée de $loaves pains • ~${singleG}g/pain : cuisez en fournées successives ou avec plusieurs cocottes."
         },
         completedTitle = "Cuisson terminée !",
         completedDesc = "Bravo ! Votre pain au levain est prêt.",
@@ -417,12 +484,12 @@ object Strings {
         completedCoolingNote = "Laissez refroidir sur une grille pendant au moins 1 heure avant de trancher.",
         startNewBakeBtn = "Nouvelle cuisson",
         totalPrepMeta = { dur -> "Préparation totale : $dur" },
-        alertFirstShapingTitle = "Repos en boule terminé !",
-        alertFirstShapingSub = { min, clock -> "1er façonnage ($min min) terminé à $clock" },
+        alertFirstShapingTitle = "Façonnage terminé !",
+        alertFirstShapingSub = { min, clock -> "Façonnage — $min min terminé à $clock" },
         alertOvenClosedTitle = "Fin cuisson à couvert !",
         alertOvenOpenTitle = "Fin cuisson à découvert !",
         alertOvenUpsideDownTitle = "Cuisson finale terminée !",
-        alertOvenPhaseSub = { min, temp, clock -> "Phase ${min} min (${temp}°C) terminée à $clock" },
+        alertOvenPhaseSub = { min, temp, clock -> "Phase ${min} min • ${temp}°C terminée à $clock" },
         toastStageStarted = "Étape démarrée ! Alarme programmée.",
         settingsTitle = "Réglages",
         settingsLanguageLabel = "Langue",
@@ -460,11 +527,11 @@ object Strings {
         statusCoolingFinished = "Prêt à trancher",
         coolingDoneSub = "Le pain a refroidi — tu peux le trancher et déguster !",
         expectedFinishCoolingLabel = "Prêt à trancher",
-        expectedFinishCoolingSub = { min -> "Refroidissement sur grille ($min min)" },
+        expectedFinishCoolingSub = { min -> "Refroidissement sur grille • $min min" },
         moveToCoolingBtn = "Pain sorti — Refroidir sur grille",
         completeBakeBtn = "Terminer la panification",
         alertCoolingTitle = "Pain refroidi — prêt à trancher !",
-        alertCoolingSub = { min, clock -> "Refroidissement ($min min) terminé à $clock" },
+        alertCoolingSub = { min, clock -> "Refroidissement — $min min terminé à $clock" },
         ongoingCoolingSubtitle = { clock -> "Sur grille • prêt à $clock" },
         addBakeBtn = "Nouveau pain",
         removeBakeTitle = "Supprimer ce pain ?",
@@ -476,12 +543,43 @@ object Strings {
         ovenPauseConfirmTitle = "Mettre le four en pause ?",
         ovenPauseConfirmDesc = "Le pain est toujours dans le four. Les alarmes du four seront interrompues jusqu'à la reprise.",
         ovenKeepRunningBtn = "Continuer",
-        statusOvenPaused = "Four en pause"
+        statusOvenPaused = "Four en pause",
+        extras = CrumbExtraStrings(
+            stageInfoDesc = "Conseils d'étape",
+            prepTipsTitle = "Farines et levain",
+            prepFlourTip = { w, wh, r -> "Mélange recommandé : ${w}g blé blanche, ${wh}g complète ou grand épeautre, ${r}g seigle." },
+            prepStarterTip = { sMin, sMax, water, flour -> "Levain du matin : ${sMin}–${sMax}g levain mature + ${water}g eau + ${flour}g farine." },
+            bulkFoldTip = "Effectuez 7 séries de rabats pendant le pointage pour renforcer le gluten.",
+            settingsRingtoneLabel = "Sonnerie",
+            settingsRingtonePickerTitle = "Choisir la sonnerie d'alarme",
+            defaultRingtoneLabel = "Par défaut",
+            toastRingtoneUpdated = { name -> "Sonnerie : $name" },
+            toastRingtoneReset = "Sonnerie réinitialisée par défaut.",
+            settingsServerLabel = "Serveur local",
+            serverDialogTitle = "Serveur SQLite local",
+            serverUrlLabel = "URL du serveur",
+            serverUrlHint = "http://10.0.2.2:8765 ou IP locale",
+            serverTestConnectionBtn = "Tester la connexion",
+            serverSyncAllBtn = "Tout synchroniser",
+            serverStatusConnected = { v -> "Connecté • schéma v$v" },
+            serverStatusChecking = "Vérification…",
+            serverStatusOffline = { msg -> "Hors ligne : $msg" },
+            syncStatusIdle = "Non synchronisé",
+            syncStatusSyncing = "Synchronisation…",
+            syncStatusSynced = "Synchronisé",
+            syncStatusFailed = "Hors ligne",
+            syncNowBtn = "Synchroniser",
+            bakeNameLabel = "Nom du pain",
+            bakeNameHint = "Nom optionnel",
+            toastServerSaved = "URL du serveur enregistrée.",
+            toastSyncSuccess = { n -> "$n cuisson(s) synchronisée(s)." },
+            toastSyncFailed = { msg -> "Échec de sync : $msg" }
+        )
     )
 
     private val en = AppStrings(
-        appTitle = "Levain & Hearth",
-        appSubtitle = "Artisan Sourdough Companion",
+        appTitle = "Crumb",
+        appSubtitle = "",
         soundOn = "Sound",
         soundOff = "Muted",
         themeSystem = "Auto",
@@ -502,23 +600,23 @@ object Strings {
         btnStart = "Start",
         btnPause = "Pause",
         btnResume = "Resume",
-        btnRestart = "Finished (Restart)",
+        btnRestart = "Restart",
         btnReset = "Reset",
         elapsedLabel = "Elapsed:",
-        remainingLabel = "Remaining (5h):",
+        remainingLabel = "Remaining:",
         expectedFinishLabel = "Expected finish",
-        expectedFinishSub = "Bulk fermentation target (5h)",
+        expectedFinishSub = "Bulk fermentation target",
         scheduleTitle = "Fermentation schedule",
         validatedCount = { n, total -> "$n / $total done" },
-        ingredientsTitle = "Ingredients (Tom Cooks Recipe)",
-        ingredientsHint = "Check off each ingredient as you weigh it",
+        ingredientsTitle = "Ingredients",
+        ingredientsHint = "Check off each ingredient",
         scale1 = "1 loaf",
         scale2 = "2 loaves",
         prepTitle = "Preparation steps",
         prepHint = "From starter feed to cooling",
         goToTimer = "Open Bake Timer",
         nextStepPrefix = "Next step: ",
-        scheduledAt = { clock, off -> "Scheduled at $clock ($off)" },
+        scheduledAt = { clock, off -> "Scheduled at $clock • $off" },
         allDoneTitle = "All steps completed",
         allDoneSub = "Your dough is ready for shaping!",
         startEst = { c -> "Estimated start: $c" },
@@ -534,9 +632,9 @@ object Strings {
         alertStepTitle = { name -> "$name — Time to fold!" },
         alertSub = { off, clock -> "Milestone $off reached at $clock" },
         notificationChannelName = "Fermentation Alarms",
-        notificationChannelDesc = "Loud alarm alerts for the 7 folds and 5h bulk fermentation end.",
+        notificationChannelDesc = "Loud alarm alerts for folds and bulk fermentation end.",
         notificationSilentChannelName = "Silent Fermentation Alerts",
-        notificationBody = "Sourdough bulk fermentation reminder (5h session).",
+        notificationBody = "Sourdough bulk fermentation reminder.",
         resetModalTitle = "Reset current bake?",
         resetModalDesc = "The current bake progress and scheduled alarms will be cleared.",
         cancelBtn = "Cancel",
@@ -551,15 +649,15 @@ object Strings {
         toastNotifEnabled = "Notifications enabled!",
         toastNotifDenied = "Notifications are disabled in Android settings.",
         ongoingChannelName = "Ongoing bake",
-        ongoingChannelDesc = "Persistent media bar while a sourdough bake is active.",
+        ongoingChannelDesc = "Persistent timer notification while a sourdough bake is active.",
         ongoingTitle = "Sourdough bake in progress",
         ongoingPausedSubtitle = "Paused",
         ongoingInProgress = "Fermentation running",
-        ongoingNextStepSubtitle = { step, clock -> "Next: $step ($clock)" },
-        ongoingFirstShapingSubtitle = { clock -> "First shaping • finishes at $clock" },
-        ongoingSecondShapingSubtitle = "Second shaping (banneton)",
-        ongoingColdProofSubtitle = "Cold proof (fridge chronometer)",
-        ongoingOvenPhaseSubtitle = { phase, temp, clock -> "$phase (${temp}°C) • finishes at $clock" },
+        ongoingNextStepSubtitle = { step, clock -> "Next: $step • $clock" },
+        ongoingFirstShapingSubtitle = { clock -> "Shaping • ends at $clock" },
+        ongoingSecondShapingSubtitle = "Banneton",
+        ongoingColdProofSubtitle = "Cold proof",
+        ongoingOvenPhaseSubtitle = { phase, temp, clock -> "$phase • ${temp}°C • ends at $clock" },
         notifActionPause = "Pause",
         notifActionResume = "Resume",
         feedReminderChannelName = "Daily starter feed reminder",
@@ -575,7 +673,7 @@ object Strings {
         saveBtn = "Save",
         toastFeedReminderSaved = { hhmm -> "Starter feed reminder set for $hhmm." },
         toastFeedReminderDisabled = "Daily starter feed reminder disabled.",
-        flourAmountLabel = "Total flour (g)",
+        flourAmountLabel = "Total flour",
         flourInputHint = "100 – 10000 g",
         loafCountLabel = "Loaf count",
         loafSingleWeightReadout = { loaves, singleG, totalG ->
@@ -588,16 +686,16 @@ object Strings {
         scalingLockedNote = "Reset the active bake to change flour weight or loaf count.",
         stagePrepShort = "Prep",
         stageBulkShort = "Bulk",
-        stageShape1Short = "Ball",
+        stageShape1Short = "Shaping",
         stageShape2Short = "Banneton",
         stageFridgeShort = "Fridge",
         stageBakeShort = "Oven",
         stageCoolShort = "Cool",
         stageDoneShort = "Done",
-        remainingGenericLabel = { dur -> "Remaining ($dur):" },
-        expectedFinishGenericBulkSub = { dur -> "Bulk fermentation target ($dur)" },
+        remainingGenericLabel = { _ -> "Remaining:" },
+        expectedFinishGenericBulkSub = { dur -> "Bulk fermentation • $dur" },
         expectedFinishRestLabel = "Rest finishes",
-        expectedFinishRestSub = { min -> "Covered ball rest ($min min)" },
+        expectedFinishRestSub = { _ -> "Covered shaping rest" },
         expectedFinishNextStepLabel = "Next step",
         expectedFinishSecondShapingTarget = "Place in banneton & fridge",
         expectedFinishFridgeLabel = "Target fridge window",
@@ -605,30 +703,30 @@ object Strings {
         expectedFinishOvenLabel = "Bake finish",
         expectedFinishOvenSub = { totalRem -> "Remaining total bake: $totalRem" },
         expectedFinishCompletedLabel = "Bake finished",
-        proceedFirstShapingBtn = "Proceed to First Shaping",
-        firstShapingTitle = "First Shaping (Ball & Rest)",
-        firstShapingDesc = { min -> "Shape dough into a ball, cover, and wait $min min." },
-        firstShapingWaitLabel = { min -> "Covered ball rest ($min min)" },
-        firstShapingDoneTitle = "Ball rest complete",
-        firstShapingDoneSub = "Your dough is relaxed and ready for final banneton shaping.",
-        proceedSecondShapingBtn = "Proceed to Banneton Shaping",
-        secondShapingTitle = "Second Shaping (Banneton)",
+        proceedFirstShapingBtn = "Proceed to Shaping",
+        firstShapingTitle = "Shaping",
+        firstShapingDesc = { min -> "Shape dough into a round, cover, and wait $min min." },
+        firstShapingWaitLabel = { min -> "Covered rest • $min min" },
+        firstShapingDoneTitle = "Shaping rest complete",
+        firstShapingDoneSub = "Your dough is relaxed and ready for banneton shaping.",
+        proceedSecondShapingBtn = "Proceed to Banneton",
+        secondShapingTitle = "Banneton",
         secondShapingDesc = "Shape the loaf with surface tension and place it in a floured banneton before going into the fridge.",
         secondShapingStep1 = { loaves, singleG ->
             if (loaves > 1) {
-                "Shape all $loaves loaves (~${singleG}g each) into tight batards or boules."
+                "Shape all $loaves loaves (~${singleG}g each) into tight batards or rounds."
             } else {
-                "Shape the dough into a tight batard or boule with good surface tension."
+                "Shape the dough into a tight batard or round with good surface tension."
             }
         },
-        secondShapingStep2 = "Place seam-side up in a floured banneton (rice flour preferred) and cover.",
-        putInFridgeBtn = "Put in Fridge (Start Chronometer)",
-        coldProofTitle = "Cold Proof (Fridge)",
+        secondShapingStep2 = "Place seam-side up in a floured banneton, rice flour preferred, and cover.",
+        putInFridgeBtn = "Put in Fridge",
+        coldProofTitle = "Cold Proof",
         coldProofDesc = "Chronometer tracks elapsed time in the fridge, surviving app restart and reboot.",
         coldProofElapsedLabel = "Time in refrigerator",
         coldProofWindowLabel = "Recommended window: 8h–24h",
         coldProofStatusUnder = "Under 8h — cold fermentation in progress",
-        coldProofStatusOptimal = "Optimal window (8h–24h) — ready to bake",
+        coldProofStatusOptimal = "Optimal 8h–24h — ready to bake",
         coldProofStatusOver = "Over 24h — bake soon",
         coldProofStartedAt = { clock -> "Put in fridge at $clock" },
         startBakingBtn = "Start Baking",
@@ -648,7 +746,7 @@ object Strings {
         startNextPhaseBtn = "Start Next Phase",
         finishBakeBtn = "Finish Bake",
         bakingMultiLoafNote = { loaves, singleG ->
-            "Batch note ($loaves loaves • ~${singleG}g/loaf): bake sequentially or side-by-side in separate Dutch ovens."
+            "Batch of $loaves loaves • ~${singleG}g/loaf: bake sequentially or side-by-side in separate Dutch ovens."
         },
         completedTitle = "Bake Completed!",
         completedDesc = "Your sourdough bake is finished.",
@@ -657,12 +755,12 @@ object Strings {
         completedCoolingNote = "Let cool on a wire rack for at least 1 hour before slicing.",
         startNewBakeBtn = "Start New Bake",
         totalPrepMeta = { dur -> "Total prep: $dur" },
-        alertFirstShapingTitle = "First shaping rest complete!",
-        alertFirstShapingSub = { min, clock -> "Ball rest ($min min) ended at $clock" },
+        alertFirstShapingTitle = "Shaping rest complete!",
+        alertFirstShapingSub = { min, clock -> "Shaping — $min min ended at $clock" },
         alertOvenClosedTitle = "Covered bake complete!",
         alertOvenOpenTitle = "Uncovered bake complete!",
         alertOvenUpsideDownTitle = "Final bake complete!",
-        alertOvenPhaseSub = { min, temp, clock -> "${min} min phase (${temp}°C) ended at $clock" },
+        alertOvenPhaseSub = { min, temp, clock -> "${min} min phase • ${temp}°C ended at $clock" },
         toastStageStarted = "Stage started! Alarm scheduled.",
         settingsTitle = "Settings",
         settingsLanguageLabel = "Language",
@@ -700,11 +798,11 @@ object Strings {
         statusCoolingFinished = "Ready to slice",
         coolingDoneSub = "Your loaf has cooled — ready to slice and enjoy!",
         expectedFinishCoolingLabel = "Ready to slice",
-        expectedFinishCoolingSub = { min -> "Wire rack cool down ($min min)" },
+        expectedFinishCoolingSub = { min -> "Wire rack cool down • $min min" },
         moveToCoolingBtn = "Bread is out — Cool on rack",
         completeBakeBtn = "Complete Bake",
         alertCoolingTitle = "Bread cooled — ready to slice!",
-        alertCoolingSub = { min, clock -> "Cooling ($min min) finished at $clock" },
+        alertCoolingSub = { min, clock -> "Cooling — $min min finished at $clock" },
         ongoingCoolingSubtitle = { clock -> "Cooling on rack • ready at $clock" },
         addBakeBtn = "New bake",
         removeBakeTitle = "Remove this bake?",
@@ -716,7 +814,38 @@ object Strings {
         ovenPauseConfirmTitle = "Pause oven timer?",
         ovenPauseConfirmDesc = "Your bread is still in the oven. Oven alarms will stop until you resume.",
         ovenKeepRunningBtn = "Keep running",
-        statusOvenPaused = "Oven paused"
+        statusOvenPaused = "Oven paused",
+        extras = CrumbExtraStrings(
+            stageInfoDesc = "Stage tips",
+            prepTipsTitle = "Flour & starter notes",
+            prepFlourTip = { w, wh, r -> "Recommended blend: ${w}g white wheat, ${wh}g wholemeal or spelt, ${r}g rye." },
+            prepStarterTip = { sMin, sMax, water, flour -> "Morning starter: ${sMin}–${sMax}g mature starter + ${water}g water + ${flour}g flour." },
+            bulkFoldTip = "Perform 7 sets of stretch & folds across bulk fermentation to build gluten strength.",
+            settingsRingtoneLabel = "Alarm tone",
+            settingsRingtonePickerTitle = "Select alarm tone",
+            defaultRingtoneLabel = "System default",
+            toastRingtoneUpdated = { name -> "Alarm tone: $name" },
+            toastRingtoneReset = "Alarm tone reset to system default.",
+            settingsServerLabel = "Local server",
+            serverDialogTitle = "Local SQLite Server",
+            serverUrlLabel = "Server URL",
+            serverUrlHint = "http://10.0.2.2:8765 or LAN IP",
+            serverTestConnectionBtn = "Test Connection",
+            serverSyncAllBtn = "Sync All Bakes",
+            serverStatusConnected = { v -> "Connected • schema v$v" },
+            serverStatusChecking = "Checking connection…",
+            serverStatusOffline = { msg -> "Offline: $msg" },
+            syncStatusIdle = "Not synced",
+            syncStatusSyncing = "Syncing…",
+            syncStatusSynced = "Synced",
+            syncStatusFailed = "Offline",
+            syncNowBtn = "Sync",
+            bakeNameLabel = "Bake name",
+            bakeNameHint = "Optional label",
+            toastServerSaved = "Server URL saved.",
+            toastSyncSuccess = { n -> "Synced $n bake(s)." },
+            toastSyncFailed = { msg -> "Sync failed: $msg" }
+        )
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

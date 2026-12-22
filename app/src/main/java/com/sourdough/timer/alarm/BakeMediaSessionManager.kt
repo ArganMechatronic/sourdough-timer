@@ -29,7 +29,11 @@ data class OngoingBakeSummary(
     val lang: AppLanguage = AppLanguage.FR,
     val startTimestampMs: Long = 0L,
     val bakeId: String = BakeSession.DEFAULT_BAKE_ID,
-    val allowNotificationPause: Boolean = true
+    val allowNotificationPause: Boolean = true,
+    val bakeName: String = "",
+    val stageName: String = "",
+    val timerDisplayMs: Long = 0L,
+    val isCountdown: Boolean = false
 )
 
 fun buildOngoingBakeSummaryForBake(
@@ -38,6 +42,7 @@ fun buildOngoingBakeSummaryForBake(
     nowMs: Long
 ): OngoingBakeSummary {
     val tr = Strings.forLang(lang)
+    val bakeName = bake.displayName(lang)
 
     when (bake.bakeStage) {
         BakeStage.PREPARATION, BakeStage.COMPLETED -> {
@@ -51,7 +56,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = 0L,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = "",
+                timerDisplayMs = 0L,
+                isCountdown = false
             )
         }
 
@@ -68,7 +77,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = true,
                 lang = lang,
                 startTimestampMs = fridgeStart,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = tr.coldProofTitle,
+                timerDisplayMs = elapsed,
+                isCountdown = false
             )
         }
 
@@ -83,7 +96,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = 0L,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = tr.secondShapingTitle,
+                timerDisplayMs = 0L,
+                isCountdown = false
             )
         }
 
@@ -100,13 +117,22 @@ fun buildOngoingBakeSummaryForBake(
                     usesChronometer = false,
                     lang = lang,
                     startTimestampMs = 0L,
-                    bakeId = bake.id
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.stageBulkShort,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
                 )
             }
             val isRunning = bake.status == TimerStatus.RUNNING
             val elapsed = bake.currentStageElapsedMs(nowMs)
             val baseStartTs = bake.effectiveStartTimestamp(nowMs)
             val nextStep = bake.nextPendingScaledStep(nowMs)
+            val timerDisplayMs = if (nextStep != null) {
+                (nextStep.offsetMs - elapsed).coerceAtLeast(0L)
+            } else {
+                (totalMs - elapsed).coerceAtLeast(0L)
+            }
             val subtitle = when {
                 !isRunning -> tr.ongoingPausedSubtitle
                 nextStep != null -> tr.ongoingNextStepSubtitle(
@@ -125,7 +151,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = baseStartTs,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = tr.stageBulkShort,
+                timerDisplayMs = timerDisplayMs,
+                isCountdown = true
             )
         }
 
@@ -142,7 +172,11 @@ fun buildOngoingBakeSummaryForBake(
                     usesChronometer = false,
                     lang = lang,
                     startTimestampMs = 0L,
-                    bakeId = bake.id
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.firstShapingTitle,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
                 )
             }
             val isRunning = bake.status == TimerStatus.RUNNING
@@ -163,7 +197,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = baseStartTs,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = tr.firstShapingTitle,
+                timerDisplayMs = (totalMs - elapsed).coerceAtLeast(0L),
+                isCountdown = true
             )
         }
 
@@ -181,7 +219,11 @@ fun buildOngoingBakeSummaryForBake(
                     usesChronometer = false,
                     lang = lang,
                     startTimestampMs = 0L,
-                    bakeId = bake.id
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.bakingTitle,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
                 )
             }
             if (bake.status == TimerStatus.FINISHED) {
@@ -189,18 +231,23 @@ fun buildOngoingBakeSummaryForBake(
                 val unconfirmed = BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in bake.checkedIds
                 return if (startTs != null && unconfirmed) {
                     val finishedAtMs = startTs + totalMs
+                    val overtimeMs = bake.ovenOvertimeMs(nowMs)
                     OngoingBakeSummary(
                         isActive = true,
                         isRunning = true,
                         title = tr.ongoingTitle,
                         subtitle = tr.ongoingOvenOvertimeSubtitle,
-                        elapsedMs = bake.ovenOvertimeMs(nowMs),
+                        elapsedMs = overtimeMs,
                         totalMs = 0L,
                         usesChronometer = true,
                         lang = lang,
                         startTimestampMs = finishedAtMs,
                         bakeId = bake.id,
-                        allowNotificationPause = false
+                        allowNotificationPause = false,
+                        bakeName = bakeName,
+                        stageName = tr.bakingTitle,
+                        timerDisplayMs = overtimeMs,
+                        isCountdown = false
                     )
                 } else {
                     OngoingBakeSummary(
@@ -213,7 +260,11 @@ fun buildOngoingBakeSummaryForBake(
                         usesChronometer = false,
                         lang = lang,
                         startTimestampMs = 0L,
-                        bakeId = bake.id
+                        bakeId = bake.id,
+                        bakeName = bakeName,
+                        stageName = tr.bakingTitle,
+                        timerDisplayMs = 0L,
+                        isCountdown = false
                     )
                 }
             }
@@ -226,6 +277,7 @@ fun buildOngoingBakeSummaryForBake(
                 OvenPhase.OPEN -> tr.ovenPhaseOpenLabel
                 OvenPhase.UPSIDE_DOWN -> tr.ovenPhaseUpsideDownLabel
             }
+            val phaseRemainingMs = (tm.ovenPhaseEndOffsetMs(livePhase) - elapsed).coerceAtLeast(0L)
             val subtitle = if (!isRunning) {
                 tr.ongoingPausedSubtitle
             } else {
@@ -246,7 +298,11 @@ fun buildOngoingBakeSummaryForBake(
                 lang = lang,
                 startTimestampMs = baseStartTs,
                 bakeId = bake.id,
-                allowNotificationPause = !isRunning
+                allowNotificationPause = !isRunning,
+                bakeName = bakeName,
+                stageName = tr.bakingTitle,
+                timerDisplayMs = phaseRemainingMs,
+                isCountdown = true
             )
         }
 
@@ -263,7 +319,11 @@ fun buildOngoingBakeSummaryForBake(
                     usesChronometer = false,
                     lang = lang,
                     startTimestampMs = 0L,
-                    bakeId = bake.id
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.statusCoolingRunning,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
                 )
             }
             val isRunning = bake.status == TimerStatus.RUNNING
@@ -284,7 +344,11 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = baseStartTs,
-                bakeId = bake.id
+                bakeId = bake.id,
+                bakeName = bakeName,
+                stageName = tr.statusCoolingRunning,
+                timerDisplayMs = (totalMs - elapsed).coerceAtLeast(0L),
+                isCountdown = true
             )
         }
     }
@@ -317,7 +381,11 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
         return buildOngoingBakeSummaryForBake(state.activeBake, state.lang, nowMs)
     }
 
-    val (leadBake, leadSummary) = activePairs.minBy { (bake, _) -> ongoingPriorityRank(bake, nowMs) }
+    val (leadBake, leadSummary) = activePairs.firstOrNull { (bake, _) ->
+        bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.FINISHED
+    } ?: activePairs.firstOrNull { (bake, _) ->
+        bake.id == state.activeBake.id
+    } ?: activePairs.minBy { (bake, _) -> ongoingPriorityRank(bake, nowMs) }
     val othersCount = activePairs.size - 1
     val leadName = leadBake.displayName(state.lang)
     val multiTitle = if (othersCount > 0) {

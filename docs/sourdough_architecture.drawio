@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-22T07:30:00.000Z" agent="Crumb-Architecture-Generator" version="24.7.17" type="device">
+  <diagram id="crumb-system-db-v2" name="Crumb System &amp; SQLite Architecture">
+    <mxGraphModel dx="1900" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title Banner -->
+        <mxCell id="title-banner" value="&lt;b&gt;Crumb (Sourdough) — System &amp; SQLite v2 Architecture&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:12px&quot;&gt;Multi-Bake 8-Stage Android Client · Ringtone &amp; Large Timer Notification · Local Python SQLite Server (Schema v2)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FAF6F0;strokeColor=#8C5220;fontColor=#3B2412;fontSize=16;align=center;verticalAlign=middle;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1820" height="64" as="geometry" />
+        </mxCell>
+
+        <!-- 1. ANDROID APP CONTAINER -->
+        <mxCell id="group-android" value="Android App — Crumb (/home/argan/sourdough)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#FFF8F0;strokeColor=#B86B27;fontColor=#4E2A0E;fontStyle=1;fontSize=14;startSize=32;rounded=1;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="40" y="110" width="460" height="920" as="geometry" />
+        </mxCell>
+
+        <mxCell id="android-ui" value="&lt;b&gt;Compose UI Layer (ui/)&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• &lt;b&gt;MainActivity&lt;/b&gt; — System ringtone picker launcher&lt;br&gt;• &lt;b&gt;AppHeader&lt;/b&gt; — Minimal centered Crumb logo + Settings&lt;br&gt;• &lt;b&gt;TimerScreen&lt;/b&gt; — 8-stage stepper, minimal cards, (i) tips&lt;br&gt;  &lt;i&gt;(Shaping → Banneton, Cold Proof, 3-Phase Bake, Cooling)&lt;/i&gt;&lt;br&gt;• &lt;b&gt;RecipeScreen&lt;/b&gt; — Scaled flour/loaf recipe overview&lt;br&gt;• &lt;b&gt;SettingsDialog&lt;/b&gt; — Ringtone, Language, Theme, Server URL&lt;br&gt;• &lt;b&gt;AlarmActivity&lt;/b&gt; — Full-screen lock-screen alert" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D49B6A;fontColor=#2E1C0E;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-android">
+          <mxGeometry x="20" y="52" width="420" height="178" as="geometry" />
+        </mxCell>
+
+        <mxCell id="android-engine" value="&lt;b&gt;State &amp; Multi-Bake Engine (ui/, data/)&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• &lt;b&gt;SourdoughViewModel&lt;/b&gt; — StateFlow, timers, sync, ringtone&lt;br&gt;• &lt;b&gt;SourdoughState&lt;/b&gt; — Active bake, global prefs, &lt;i&gt;serverBaseUrl&lt;/i&gt;&lt;br&gt;• &lt;b&gt;BakeSession&lt;/b&gt; — Concurrent slots 0..11, &lt;i&gt;serverUuid&lt;/i&gt;, &lt;i&gt;syncStatus&lt;/i&gt;&lt;br&gt;• &lt;b&gt;ScalingCalculator&lt;/b&gt; — Dynamic ingredients &amp; stage timings&lt;br&gt;• &lt;b&gt;BakeWorkflow&lt;/b&gt; — 8 &lt;i&gt;BakeStage&lt;/i&gt;s, 3 &lt;i&gt;OvenPhase&lt;/i&gt;s, alarm targets" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D49B6A;fontColor=#2E1C0E;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-android">
+          <mxGeometry x="20" y="270" width="420" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="android-datastore" value="&lt;b&gt;Local Persistence (SourdoughDataStore)&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• Preferences DataStore (&lt;i&gt;sourdough_fermentation_prefs&lt;/i&gt;)&lt;br&gt;• &lt;b&gt;BakeSessionCodec&lt;/b&gt; — Pure-Kotlin 20-field multi-bake codec&lt;br&gt;• Keys: &lt;i&gt;bakes_encoded&lt;/i&gt;, &lt;i&gt;active_bake_id&lt;/i&gt;, &lt;i&gt;alarm_ringtone_uri&lt;/i&gt;,&lt;br&gt;  &lt;i&gt;alarm_ringtone_title&lt;/i&gt;, &lt;i&gt;server_base_url&lt;/i&gt;, &lt;i&gt;lang&lt;/i&gt;, &lt;i&gt;theme_mode&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D49B6A;fontColor=#2E1C0E;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-android">
+          <mxGeometry x="20" y="476" width="420" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="android-alarms" value="&lt;b&gt;Alarms &amp; Large Timer Notification (alarm/)&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• &lt;b&gt;AlarmScheduler&lt;/b&gt; — Slot-partitioned exact RTC_WAKEUP alarms&lt;br&gt;• &lt;b&gt;FermentationAlarmReceiver&lt;/b&gt; &amp; &lt;b&gt;AlarmActionReceiver&lt;/b&gt;&lt;br&gt;• &lt;b&gt;AlarmPlaybackService&lt;/b&gt; — Custom &lt;i&gt;alarmRingtoneUri&lt;/i&gt; playback&lt;br&gt;  (MediaPlayer → Ringtone fallback → synthesized chime)&lt;br&gt;• &lt;b&gt;NotificationHelper&lt;/b&gt; — &lt;i&gt;DecoratedCustomViewStyle&lt;/i&gt; + &lt;i&gt;RemoteViews&lt;/i&gt;&lt;br&gt;  large countdown/chronometer timer for active or next-finishing bake&lt;br&gt;  (&lt;i&gt;notification_ongoing_timer.xml&lt;/i&gt; &amp; expanded layout)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D49B6A;fontColor=#2E1C0E;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-android">
+          <mxGeometry x="20" y="656" width="420" height="186" as="geometry" />
+        </mxCell>
+
+        <!-- Internal Android Edges -->
+        <mxCell id="edge-ui-engine" value="User actions / StateFlow" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8C5220;fontColor=#5A3312;fontSize=11;endArrow=block;startArrow=block;" edge="1" parent="group-android" source="android-ui" target="android-engine">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-engine-ds" value="Persist &amp; restore" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8C5220;fontColor=#5A3312;fontSize=11;endArrow=block;startArrow=block;" edge="1" parent="group-android" source="android-engine" target="android-datastore">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-ds-alarms" value="Alarm schedule &amp; large timer sync" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8C5220;fontColor=#5A3312;fontSize=11;endArrow=block;" edge="1" parent="group-android" source="android-datastore" target="android-alarms">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 2. ANDROID SYNC LAYER CONTAINER -->
+        <mxCell id="group-sync" value="Android Sync Layer (data/)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F0F7FF;strokeColor=#2B6CB0;fontColor=#1A365D;fontStyle=1;fontSize=14;startSize=32;rounded=1;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="550" y="190" width="310" height="580" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sync-models" value="&lt;b&gt;BakeSyncModels&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• &lt;b&gt;BakeSyncPayload&lt;/b&gt; (v1 + v2 fields)&lt;br&gt;• &lt;b&gt;PersistedBakeRecord&lt;/b&gt;&lt;br&gt;• &lt;b&gt;ServerHealthStatus&lt;/b&gt; (&lt;i&gt;schemaVersion&lt;/i&gt;)&lt;br&gt;• &lt;b&gt;BakeSyncFormatter&lt;/b&gt; — Maps &lt;i&gt;BakeSession&lt;/i&gt;&lt;br&gt;  &amp; normalizes &lt;i&gt;serverBaseUrl&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#63B3ED;fontColor=#1A365D;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sync">
+          <mxGeometry x="20" y="54" width="270" height="140" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sync-codec" value="&lt;b&gt;BakeJsonCodec&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• Pure-Kotlin JSON serializer &amp; parser&lt;br&gt;• Zero &lt;i&gt;org.json&lt;/i&gt; dependency (JVM unit-test safe)&lt;br&gt;• Handles single bake, batch &lt;i&gt;bakes[]&lt;/i&gt;, &amp; errors" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#63B3ED;fontColor=#1A365D;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sync">
+          <mxGeometry x="20" y="224" width="270" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sync-repo" value="&lt;b&gt;BakeSyncRepository&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;• &lt;i&gt;HttpURLConnection&lt;/i&gt; on &lt;i&gt;Dispatchers.IO&lt;/i&gt;&lt;br&gt;• &lt;i&gt;checkHealth()&lt;/i&gt; → GET /health&lt;br&gt;• &lt;i&gt;upsertBake()&lt;/i&gt; → PUT /api/v1/bakes/{uuid}&lt;br&gt;• &lt;i&gt;submitBake()&lt;/i&gt; → POST /api/v1/bakes&lt;br&gt;• &lt;i&gt;syncBakes()&lt;/i&gt; → POST /api/v1/bakes/sync&lt;br&gt;• &lt;i&gt;listBakes()&lt;/i&gt; → GET /api/v1/bakes" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#63B3ED;fontColor=#1A365D;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sync">
+          <mxGeometry x="20" y="360" width="270" height="148" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sync-config" value="&lt;b&gt;Configurable serverBaseUrl&lt;/b&gt;&lt;br&gt;Emulator: &lt;i&gt;http://10.0.2.2:8765&lt;/i&gt; · LAN: &lt;i&gt;http://&amp;lt;IP&amp;gt;:8765&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EBF8FF;strokeColor=#3182CE;fontColor=#1A365D;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="group-sync">
+          <mxGeometry x="20" y="522" width="270" height="42" as="geometry" />
+        </mxCell>
+
+        <!-- 3. LOCAL PYTHON SQLITE SERVER CONTAINER -->
+        <mxCell id="group-server" value="Local Python SQLite Server (/home/argan/sourdough-server)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F2FAF5;strokeColor=#2F855A;fontColor=#1C4532;fontStyle=1;fontSize=14;startSize=32;rounded=1;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="920" y="130" width="420" height="840" as="geometry" />
+        </mxCell>
+
+        <mxCell id="srv-http" value="&lt;b&gt;SourdoughHTTPServer&lt;/b&gt; (server.py)&lt;hr size=&quot;1&quot;/&gt;• Stdlib &lt;i&gt;ThreadingHTTPServer&lt;/i&gt; (HTTP/1.1, daemon threads)&lt;br&gt;• CLI: &lt;i&gt;python3 -m sourdough_server --host 0.0.0.0 --port 8765&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#68D391;fontColor=#1C4532;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-server">
+          <mxGeometry x="20" y="52" width="380" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="srv-handler" value="&lt;b&gt;SourdoughRequestHandler&lt;/b&gt; — REST v2 API&lt;hr size=&quot;1&quot;/&gt;• &lt;b&gt;GET /health&lt;/b&gt; → 200 {&quot;status&quot;:&quot;ok&quot;, &quot;schema_version&quot;:2}&lt;br&gt;• &lt;b&gt;POST /api/v1/bakes&lt;/b&gt; → Idempotent insert (201) / replay (200)&lt;br&gt;• &lt;b&gt;PUT /api/v1/bakes/{bake_uuid}&lt;/b&gt; → Upsert + stage event log&lt;br&gt;• &lt;b&gt;POST /api/v1/bakes/sync&lt;/b&gt; → Atomic multi-bake batch upsert&lt;br&gt;  &lt;i&gt;(matched before {id_or_uuid}; GET/PUT/DELETE → 405)&lt;/i&gt;&lt;br&gt;• &lt;b&gt;GET /api/v1/bakes&lt;/b&gt; → List (?stage=&amp;lt;s&amp;gt;, ?active=true)&lt;br&gt;• &lt;b&gt;GET /api/v1/bakes/{id_or_uuid}&lt;/b&gt; → Canonical v2 record&lt;br&gt;• &lt;b&gt;GET /api/v1/bakes/{id_or_uuid}/events&lt;/b&gt; → Stage event history&lt;br&gt;• &lt;b&gt;DELETE /api/v1/bakes/{id_or_uuid}&lt;/b&gt; → Cascade delete" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#68D391;fontColor=#1C4532;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-server">
+          <mxGeometry x="20" y="196" width="380" height="252" as="geometry" />
+        </mxCell>
+
+        <mxCell id="srv-db" value="&lt;b&gt;DatabaseManager&lt;/b&gt; (db.py)&lt;hr size=&quot;1&quot;/&gt;• &lt;i&gt;sqlite3&lt;/i&gt; WAL mode (&lt;i&gt;PRAGMA journal_mode = WAL&lt;/i&gt;)&lt;br&gt;• &lt;i&gt;PRAGMA foreign_keys = ON&lt;/i&gt;; &lt;i&gt;busy_timeout = 5000&lt;/i&gt;&lt;br&gt;• In-process &lt;i&gt;_write_lock&lt;/i&gt; (&lt;i&gt;threading.Lock&lt;/i&gt;)&lt;br&gt;• 100% parameterized SQL + strict &lt;i&gt;ValidationError&lt;/i&gt; checks&lt;br&gt;• Automatic transactional v1 → v2 migration (&lt;i&gt;PRAGMA table_info&lt;/i&gt; +&lt;br&gt;  &lt;i&gt;ALTER TABLE ADD COLUMN&lt;/i&gt; + &lt;i&gt;updated_at&lt;/i&gt; backfill)&lt;br&gt;• Stage transition detector → inserts &lt;i&gt;bake_stage_events&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#68D391;fontColor=#1C4532;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-server">
+          <mxGeometry x="20" y="510" width="380" height="214" as="geometry" />
+        </mxCell>
+
+        <!-- Internal Server Edges -->
+        <mxCell id="edge-srv-handler" value="Thread-per-request dispatch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2F855A;fontColor=#1C4532;fontSize=11;endArrow=block;" edge="1" parent="group-server" source="srv-http" target="srv-handler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-handler-db" value="Validated CRUD / Atomic batch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2F855A;fontColor=#1C4532;fontSize=11;endArrow=block;" edge="1" parent="group-server" source="srv-handler" target="srv-db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 4. SQLITE SCHEMA CONTAINER -->
+        <mxCell id="group-sqlite" value="SQLite Database (sourdough_bakes.db — Schema v2)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F8F5FF;strokeColor=#6B46C1;fontColor=#322659;fontStyle=1;fontSize=14;startSize=32;rounded=1;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="1400" y="110" width="460" height="920" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl-migrations" value="&lt;b&gt;schema_migrations&lt;/b&gt;&lt;hr size=&quot;1&quot;/&gt;&lt;b&gt;PK&lt;/b&gt; version : INTEGER&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;applied_at : TEXT NOT NULL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9F7AEA;fontColor=#322659;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sqlite">
+          <mxGeometry x="20" y="52" width="420" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl-bakes" value="&lt;b&gt;bakes&lt;/b&gt; (v1 + v2 Multi-Bake / 8-Stage)&lt;hr size=&quot;1&quot;/&gt;&lt;b&gt;PK&lt;/b&gt; id : INTEGER AUTOINCREMENT&lt;br&gt;&lt;b&gt;UQ&lt;/b&gt; bake_uuid : TEXT NOT NULL UNIQUE&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;bread_cooked : TEXT NOT NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;cooked_date : TEXT NOT NULL &lt;i&gt;(IDX)&lt;/i&gt;&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;weight_grams : INTEGER NOT NULL CHECK (&amp;gt; 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;prep_time_minutes : INTEGER NOT NULL CHECK (&amp;gt;= 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;loaf_count : INTEGER DEFAULT 1 CHECK (&amp;gt;= 1)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;flour_grams : INTEGER DEFAULT 500 CHECK (&amp;gt;= 100)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;slot : INTEGER DEFAULT 0 CHECK (&amp;gt;= 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;bake_stage : TEXT DEFAULT 'completed' CHECK (8 stages) &lt;i&gt;(IDX)&lt;/i&gt;&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;oven_phase : TEXT DEFAULT 'closed' CHECK (closed|open|upside_down)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;timer_status : TEXT DEFAULT 'finished' CHECK (idle|running|paused|finished)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;accumulated_prep_ms : INTEGER DEFAULT 0 CHECK (&amp;gt;= 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;fridge_start_ms : INTEGER NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;stage_start_ms : INTEGER NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;paused_elapsed_ms : INTEGER DEFAULT 0 CHECK (&amp;gt;= 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;checked_steps_json : TEXT DEFAULT '[]'&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;checked_ingredients_json : TEXT DEFAULT '[]'&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;notes : TEXT DEFAULT ''&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;created_at : TEXT NOT NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;updated_at : TEXT NOT NULL DEFAULT ''" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9F7AEA;fontColor=#322659;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sqlite">
+          <mxGeometry x="20" y="168" width="420" height="430" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tbl-events" value="&lt;b&gt;bake_stage_events&lt;/b&gt; (Stage Transition History)&lt;hr size=&quot;1&quot;/&gt;&lt;b&gt;PK&lt;/b&gt; id : INTEGER AUTOINCREMENT&lt;br&gt;&lt;b&gt;FK&lt;/b&gt; bake_id : INTEGER NOT NULL → bakes(id) &lt;i&gt;(IDX)&lt;/i&gt;&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;stage : TEXT NOT NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;oven_phase : TEXT NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;timer_status : TEXT NOT NULL&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;elapsed_ms : INTEGER NOT NULL DEFAULT 0 CHECK (&amp;gt;= 0)&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;recorded_at : TEXT NOT NULL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9F7AEA;fontColor=#322659;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=8;" vertex="1" parent="group-sqlite">
+          <mxGeometry x="20" y="676" width="420" height="176" as="geometry" />
+        </mxCell>
+
+        <!-- FK Relationship Edge between bakes and bake_stage_events -->
+        <mxCell id="edge-fk-bakes-events" value="1 : N  (ON DELETE CASCADE)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B46C1;fontColor=#322659;fontStyle=1;fontSize=11;strokeWidth=2;startArrow=ERone;endArrow=ERmany;startFill=0;endFill=0;" edge="1" parent="group-sqlite" source="tbl-bakes" target="tbl-events">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CROSS-CONTAINER EDGES -->
+        <mxCell id="edge-engine-sync" value="Auto-upsert on stage change&#xa;&amp; manual sync" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2B6CB0;fontColor=#1A365D;fontSize=11;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="android-engine" target="sync-models">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="edge-sync-codec" value="Build &amp; serialize" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2B6CB0;fontColor=#1A365D;fontSize=11;endArrow=block;" edge="1" parent="group-sync" source="sync-models" target="sync-codec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="edge-codec-repo" value="JSON payloads" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2B6CB0;fontColor=#1A365D;fontSize=11;endArrow=block;startArrow=block;" edge="1" parent="group-sync" source="sync-codec" target="sync-repo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="edge-http-rest" value="HTTP / JSON (REST v2)&#xa;10.0.2.2:8765 or LAN IP" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E40AF;fontColor=#1E3A8A;fontStyle=1;fontSize=11;strokeWidth=2;endArrow=block;startArrow=block;" edge="1" parent="1" source="sync-repo" target="srv-handler">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="edge-db-migrations" value="Migrate / Check v2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B46C1;fontColor=#322659;fontSize=11;endArrow=block;" edge="1" parent="1" source="srv-db" target="tbl-migrations">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1370" y="680" />
+              <mxPoint x="1370" y="204" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="edge-db-bakes" value="Parameterized SQL (WAL)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B46C1;fontColor=#322659;fontSize=11;strokeWidth=2;endArrow=block;startArrow=block;" edge="1" parent="1" source="srv-db" target="tbl-bakes">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1380" y="720" />
+              <mxPoint x="1380" y="490" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="edge-db-events" value="Append stage events" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#6B46C1;fontColor=#322659;fontSize=11;endArrow=block;" edge="1" parent="1" source="srv-db" target="tbl-events">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1370" y="780" />
+              <mxPoint x="1370" y="874" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

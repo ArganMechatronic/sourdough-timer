@@ -1,5 +1,7 @@
 package com.sourdough.timer.data
 
+import java.util.UUID
+
 data class BakeSession(
     val id: String = DEFAULT_BAKE_ID,
     val slot: Int = 0,
@@ -17,7 +19,10 @@ data class BakeSession(
     val pausedElapsedMs: Long = 0L,
     val checkedIds: Set<Int> = emptySet(),
     val triggeredIds: Set<Int> = emptySet(),
-    val activeAlertId: Int? = null
+    val activeAlertId: Int? = null,
+    val serverUuid: String = "",
+    val syncStatus: BakeSyncStatus = BakeSyncStatus.IDLE,
+    val lastSyncError: String? = null
 ) {
     val scale: Int get() = if (loafCount >= 2) 2 else 1
 
@@ -60,7 +65,10 @@ data class BakeSession(
         pausedElapsedMs = 0L,
         checkedIds = emptySet(),
         triggeredIds = emptySet(),
-        activeAlertId = null
+        activeAlertId = null,
+        serverUuid = UUID.randomUUID().toString(),
+        syncStatus = BakeSyncStatus.IDLE,
+        lastSyncError = null
     )
 
     fun currentTimings(): ScaledTimings = ScalingCalculator.timings(flourGrams, loafCount)
@@ -203,7 +211,10 @@ object BakeSessionCodec {
                 b.pausedElapsedMs.coerceAtLeast(0L).toString(),
                 b.checkedIds.sorted().joinToString(LIST_SEP),
                 b.triggeredIds.sorted().joinToString(LIST_SEP),
-                (b.activeAlertId ?: 0).toString()
+                (b.activeAlertId ?: 0).toString(),
+                escape(b.serverUuid),
+                b.syncStatus.code,
+                escape(b.lastSyncError.orEmpty())
             ).joinToString(FIELD_SEP)
         }
     }
@@ -251,6 +262,9 @@ object BakeSessionCodec {
                 parts[15].split(LIST_SEP).mapNotNull { it.toIntOrNull() }.toSet()
             }
             val activeAlertId = parts[16].toIntOrNull()?.takeIf { it > 0 }
+            val serverUuid = if (parts.size > 17) unescape(parts[17]) else ""
+            val syncStatus = if (parts.size > 18) BakeSyncStatus.fromCode(parts[18]) else BakeSyncStatus.IDLE
+            val lastSyncError = if (parts.size > 19) unescape(parts[19]).takeIf { it.isNotBlank() } else null
 
             result += BakeSession(
                 id = id,
@@ -269,7 +283,10 @@ object BakeSessionCodec {
                 pausedElapsedMs = pausedMs,
                 checkedIds = checkedIds,
                 triggeredIds = triggeredIds,
-                activeAlertId = activeAlertId
+                activeAlertId = activeAlertId,
+                serverUuid = serverUuid,
+                syncStatus = syncStatus,
+                lastSyncError = lastSyncError
             )
         }
         return result

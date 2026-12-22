@@ -103,6 +103,9 @@ data class SourdoughState(
     val feedReminderEnabled: Boolean = true,
     val feedReminderHour: Int = 9,
     val feedReminderMinute: Int = 0,
+    val alarmRingtoneUri: String? = null,
+    val alarmRingtoneTitle: String? = null,
+    val serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
     val bakes: List<BakeSession> = listOf(BakeSession()),
     val activeBakeId: String = BakeSession.DEFAULT_BAKE_ID
 ) {
@@ -130,7 +133,10 @@ data class SourdoughState(
         muted: Boolean = false,
         feedReminderEnabled: Boolean = true,
         feedReminderHour: Int = 9,
-        feedReminderMinute: Int = 0
+        feedReminderMinute: Int = 0,
+        alarmRingtoneUri: String? = null,
+        alarmRingtoneTitle: String? = null,
+        serverBaseUrl: String = DEFAULT_SERVER_BASE_URL
     ) : this(
         lang = lang,
         activeTab = activeTab,
@@ -139,6 +145,9 @@ data class SourdoughState(
         feedReminderEnabled = feedReminderEnabled,
         feedReminderHour = feedReminderHour,
         feedReminderMinute = feedReminderMinute,
+        alarmRingtoneUri = alarmRingtoneUri,
+        alarmRingtoneTitle = alarmRingtoneTitle,
+        serverBaseUrl = serverBaseUrl,
         bakes = listOf(
             BakeSession(
                 id = BakeSession.DEFAULT_BAKE_ID,
@@ -326,8 +335,8 @@ val RECIPE_STEPS: List<RecipeStep> = listOf(
         num = 5,
         titleFr = "Mise en forme",
         titleEn = "Shaping",
-        bodyFr = "Façonnez la pâte en boule, laissez reposer, puis répétez une seconde fois. Placez dans un banneton fariné (avec de la farine de riz de préférence).",
-        bodyEn = "Shape the dough into a ball, let it rest, then shape a second time. Place in a floured banneton (preferably dusted with rice flour)."
+        bodyFr = "Façonnez la pâte, laissez reposer, puis répétez une seconde fois. Placez dans un banneton fariné à la farine de riz de préférence.",
+        bodyEn = "Shape the dough into a round, let it rest, then shape a second time. Place in a floured banneton, preferably dusted with rice flour."
     ),
     RecipeStep(
         num = 6,

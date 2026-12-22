@@ -345,8 +345,8 @@ object ScalingCalculator {
                 num = 5,
                 titleFr = "Façonnage en 2 étapes (${tm.firstShapingMinutes} min + banneton)",
                 titleEn = "2-step shaping (${tm.firstShapingMinutes} min + banneton)",
-                bodyFr = "1) Pré-façonnage :$divideNoteFr façonnez en boule, couvrez et laissez reposer ${tm.firstShapingMinutes} minutes. 2) Façonnage final : façonnez en tension et placez dans un banneton fariné (farine de riz de préférence).",
-                bodyEn = "1) First shaping:$divideNoteEn shape into a tight ball, cover, and rest ${tm.firstShapingMinutes} minutes. 2) Second shaping: shape with surface tension and place into a floured banneton (rice flour preferred)."
+                bodyFr = "1) Façonnage :$divideNoteFr façonnez la pâte, couvrez et laissez reposer ${tm.firstShapingMinutes} minutes. 2) Banneton : façonnez en tension et placez dans un banneton fariné à la farine de riz de préférence.",
+                bodyEn = "1) Shaping:$divideNoteEn shape into a tight round, cover, and rest ${tm.firstShapingMinutes} minutes. 2) Banneton: shape with surface tension and place into a floured banneton, rice flour preferred."
             ),
             RecipeStep(
                 num = 6,

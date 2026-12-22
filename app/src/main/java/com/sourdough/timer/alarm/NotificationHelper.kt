@@ -8,10 +8,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -19,6 +21,7 @@ import com.sourdough.timer.R
 import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.AlarmActivity
 import com.sourdough.timer.ui.MainActivity
@@ -26,7 +29,7 @@ import com.sourdough.timer.ui.MainActivity
 object NotificationHelper {
     const val ALARM_CHANNEL_ID = "sourdough_alarm_channel_v1"
     const val SILENT_ALARM_CHANNEL_ID = "sourdough_silent_alarm_channel_v1"
-    const val ONGOING_BAKE_CHANNEL_ID = "sourdough_ongoing_bake_v1"
+    const val ONGOING_BAKE_CHANNEL_ID = "sourdough_ongoing_bake_v2"
     const val FEED_REMINDER_CHANNEL_ID = "sourdough_feed_reminder_v1"
 
     const val ALARM_NOTIFICATION_ID = 7001
@@ -90,7 +93,7 @@ object NotificationHelper {
         val ongoingChannel = NotificationChannel(
             ONGOING_BAKE_CHANNEL_ID,
             tr.ongoingChannelName,
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = tr.ongoingChannelDesc
             enableVibration(false)
@@ -257,11 +260,14 @@ object NotificationHelper {
         }
 
         ensureChannels(appContext, summary.lang)
+        sessionManager?.release()
         val tr = Strings.forLang(summary.lang)
-        val token = sessionManager?.updateOrRelease(summary)
 
         val openAppIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (summary.bakeId.isNotBlank()) {
+                putExtra(EXTRA_BAKE_ID, summary.bakeId)
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             appContext,
@@ -270,26 +276,90 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val showToggleAction = !summary.isRunning || summary.allowNotificationPause
-        val mediaStyle = Notification.MediaStyle().apply {
-            if (token != null) {
-                setMediaSession(token)
-            }
-            if (showToggleAction) {
-                setShowActionsInCompactView(0)
+        val collapsedViews = RemoteViews(appContext.packageName, R.layout.notification_ongoing_timer)
+        val expandedViews = RemoteViews(appContext.packageName, R.layout.notification_ongoing_timer_expanded)
+
+        val headerTitle = if (summary.bakeName.isNotBlank() && summary.stageName.isNotBlank()) {
+            "${summary.bakeName} • ${summary.stageName}"
+        } else {
+            summary.title
+        }
+        collapsedViews.setTextViewText(R.id.notif_title, headerTitle)
+        collapsedViews.setTextViewText(R.id.notif_subtitle, summary.subtitle)
+
+        val badgeText = if (summary.title.contains("+")) {
+            summary.title
+        } else {
+            summary.bakeName.ifBlank { summary.title }
+        }
+        expandedViews.setTextViewText(R.id.notif_bake_badge, badgeText)
+        if (summary.stageName.isNotBlank()) {
+            expandedViews.setTextViewText(R.id.notif_stage_name, summary.stageName)
+            expandedViews.setViewVisibility(R.id.notif_stage_name, View.VISIBLE)
+        } else {
+            expandedViews.setViewVisibility(R.id.notif_stage_name, View.GONE)
+        }
+        expandedViews.setTextViewText(R.id.notif_subtitle, summary.subtitle)
+
+        val isUntimedManual = !summary.isRunning &&
+            !summary.isCountdown &&
+            !summary.usesChronometer &&
+            summary.totalMs == 0L
+
+        fun applyTimerViews(views: RemoteViews) {
+            if (isUntimedManual) {
+                views.setViewVisibility(R.id.notif_chronometer, View.GONE)
+                views.setViewVisibility(R.id.notif_static_timer, View.GONE)
+            } else if (summary.isRunning) {
+                val baseRealtime = if (summary.isCountdown) {
+                    SystemClock.elapsedRealtime() + summary.timerDisplayMs.coerceAtLeast(0L)
+                } else {
+                    SystemClock.elapsedRealtime() - summary.timerDisplayMs.coerceAtLeast(0L)
+                }
+                views.setChronometerCountDown(R.id.notif_chronometer, summary.isCountdown)
+                views.setChronometer(R.id.notif_chronometer, baseRealtime, null, true)
+                views.setViewVisibility(R.id.notif_chronometer, View.VISIBLE)
+                views.setViewVisibility(R.id.notif_static_timer, View.GONE)
+            } else {
+                val formatted = if (summary.usesChronometer) {
+                    TimeFormatting.formatHMS(summary.timerDisplayMs)
+                } else {
+                    TimeFormatting.formatMMSS(summary.timerDisplayMs)
+                }
+                views.setTextViewText(R.id.notif_static_timer, formatted)
+                views.setViewVisibility(R.id.notif_chronometer, View.GONE)
+                views.setViewVisibility(R.id.notif_static_timer, View.VISIBLE)
             }
         }
 
-        val builder = Notification.Builder(appContext, ONGOING_BAKE_CHANNEL_ID)
+        applyTimerViews(collapsedViews)
+        applyTimerViews(expandedViews)
+
+        if (!isUntimedManual && summary.totalMs > 0L) {
+            val progress = ((summary.elapsedMs.toDouble() / summary.totalMs.toDouble()) * 1000.0)
+                .toInt()
+                .coerceIn(0, 1000)
+            expandedViews.setViewVisibility(R.id.notif_progress, View.VISIBLE)
+            expandedViews.setProgressBar(R.id.notif_progress, 1000, progress, false)
+        } else {
+            expandedViews.setViewVisibility(R.id.notif_progress, View.GONE)
+        }
+
+        val showToggleAction = !summary.isRunning || summary.allowNotificationPause
+
+        val builder = NotificationCompat.Builder(appContext, ONGOING_BAKE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(summary.title)
             .setContentText(summary.subtitle)
-            .setCategory(Notification.CATEGORY_PROGRESS)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(summary.isRunning)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setContentIntent(contentPendingIntent)
-            .setStyle(mediaStyle)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsedViews)
+            .setCustomBigContentView(expandedViews)
 
         if (showToggleAction) {
             val toggleIntent = Intent(appContext, AlarmActionReceiver::class.java).apply {
@@ -309,23 +379,7 @@ object NotificationHelper {
                 R.drawable.ic_notif_play
             }
             val actionLabel = if (summary.isRunning) tr.notifActionPause else tr.notifActionResume
-            val toggleAction = Notification.Action.Builder(
-                Icon.createWithResource(appContext, actionIconRes),
-                actionLabel,
-                togglePendingIntent
-            ).build()
-            builder.addAction(toggleAction)
-        }
-
-        if (summary.usesChronometer) {
-            val baseWhen = if (summary.startTimestampMs > 0L) {
-                summary.startTimestampMs
-            } else {
-                System.currentTimeMillis() - summary.elapsedMs.coerceAtLeast(0L)
-            }
-            builder.setWhen(baseWhen)
-            builder.setShowWhen(true)
-            builder.setUsesChronometer(true)
+            builder.addAction(actionIconRes, actionLabel, togglePendingIntent)
         }
 
         manager.notify(ONGOING_BAKE_NOTIFICATION_ID, builder.build())

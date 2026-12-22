@@ -12,6 +12,9 @@ import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.BakeSyncFormatter
+import com.sourdough.timer.data.BakeSyncResult
+import com.sourdough.timer.data.BakeSyncStatus
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
@@ -31,12 +34,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.UUID
+
+sealed interface ServerHealthUiState {
+    data object Idle : ServerHealthUiState
+    data object Checking : ServerHealthUiState
+    data class Connected(val schemaVersion: Int) : ServerHealthUiState
+    data class Offline(val message: String) : ServerHealthUiState
+}
 
 class SourdoughViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SourdoughApp
     private val dataStore = app.dataStore
     private val alarmScheduler = app.alarmScheduler
+    private val syncRepository = app.bakeSyncRepository
 
     val state: StateFlow<SourdoughState> = dataStore.stateFlow.stateIn(
         scope = viewModelScope,
@@ -52,6 +64,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _canPostNotifications = MutableStateFlow(NotificationHelper.canPostNotifications(application))
     val canPostNotifications: StateFlow<Boolean> = _canPostNotifications.asStateFlow()
+
+    private val _serverHealthState = MutableStateFlow<ServerHealthUiState>(ServerHealthUiState.Idle)
+    val serverHealthState: StateFlow<ServerHealthUiState> = _serverHealthState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -323,7 +338,8 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 flourGrams = bake.flourGrams,
                 loafCount = bake.loafCount,
                 bakeId = bake.id,
-                bakeName = bakeName
+                bakeName = bakeName,
+                ringtoneUri = state.alarmRingtoneUri
             )
         } catch (_: Exception) {
             NotificationHelper.showFallbackNotification(
@@ -345,13 +361,14 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectBake(bakeId: String) {
         if (state.value.safeBakes.none { it.id == bakeId }) return
         viewModelScope.launch {
-            dataStore.updateState { s ->
+            val updated = dataStore.updateState { s ->
                 if (s.safeBakes.any { it.id == bakeId }) {
                     s.copy(activeBakeId = bakeId)
                 } else {
                     s
                 }
             }
+            syncOngoingBakeNotification(updated)
         }
     }
 
@@ -376,7 +393,8 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     createdAtMs = now,
                     flourGrams = s.activeBake.flourGrams,
                     loafCount = s.activeBake.loafCount,
-                    bakeStage = BakeStage.PREPARATION
+                    bakeStage = BakeStage.PREPARATION,
+                    serverUuid = UUID.randomUUID().toString()
                 )
                 createdName = newBake.displayName(s.lang, fallbackIndex = nextSlot + 1)
                 s.copy(
@@ -611,6 +629,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -639,6 +658,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -667,6 +687,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -694,6 +715,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -724,6 +746,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -757,6 +780,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
             syncOngoingBakeNotification(updated, now)
             emitToast(tr.toastStageStarted)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -785,6 +809,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated, now)
+            launch { syncBakeInternal(activeBake.id, showToast = false) }
         }
     }
 
@@ -916,6 +941,186 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             val updated = dataStore.updateState { s -> s.afterReset() }
             syncOngoingBakeNotification(updated)
             emitToast(tr.toastReset)
+        }
+    }
+
+    fun setAlarmRingtone(uri: String?, title: String?) {
+        val cleanUri = uri?.takeIf { it.isNotBlank() }
+        val cleanTitle = title?.takeIf { it.isNotBlank() }
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                s.copy(
+                    alarmRingtoneUri = cleanUri,
+                    alarmRingtoneTitle = cleanTitle
+                )
+            }
+            val tr = Strings.forLang(updated.lang)
+            if (cleanUri == null) {
+                emitToast(tr.toastRingtoneReset)
+            } else {
+                emitToast(tr.toastRingtoneUpdated(cleanTitle ?: tr.defaultRingtoneLabel))
+            }
+        }
+    }
+
+    fun updateActiveBakeName(name: String) {
+        val activeId = state.value.activeBake.id
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                s.updateBake(activeId) { b -> b.copy(name = name) }
+            }
+            syncOngoingBakeNotification(updated)
+        }
+    }
+
+    fun checkServerHealth(customUrl: String? = null) {
+        val targetUrl = BakeSyncFormatter.normalizeBaseUrl(
+            customUrl ?: state.value.serverBaseUrl
+        )
+        viewModelScope.launch {
+            _serverHealthState.value = ServerHealthUiState.Checking
+            when (val res = syncRepository.checkHealth(targetUrl)) {
+                is BakeSyncResult.Success -> {
+                    _serverHealthState.value = ServerHealthUiState.Connected(res.data.schemaVersion)
+                }
+                is BakeSyncResult.Failure -> {
+                    _serverHealthState.value = ServerHealthUiState.Offline(res.message)
+                }
+            }
+        }
+    }
+
+    fun updateServerBaseUrl(rawUrl: String) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(rawUrl)
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                s.copy(serverBaseUrl = normalized)
+            }
+            _serverHealthState.value = ServerHealthUiState.Idle
+            emitToast(Strings.forLang(updated.lang).toastServerSaved)
+        }
+    }
+
+    fun syncActiveBake() {
+        val activeId = state.value.activeBake.id
+        viewModelScope.launch {
+            syncBakeInternal(activeId, showToast = true)
+        }
+    }
+
+    fun syncAllBakes() {
+        viewModelScope.launch {
+            val ensuredState = ensureAllBakesServerUuid()
+            val bakes = ensuredState.safeBakes
+            val tr = Strings.forLang(ensuredState.lang)
+            val nowMs = System.currentTimeMillis()
+            val ids = bakes.map { it.id }.toSet()
+
+            dataStore.updateState { s ->
+                s.copy(
+                    bakes = s.safeBakes.map { b ->
+                        if (b.id in ids) {
+                            b.copy(syncStatus = BakeSyncStatus.SYNCING, lastSyncError = null)
+                        } else {
+                            b
+                        }
+                    }
+                )
+            }
+
+            val payloads = bakes.map { BakeSyncFormatter.buildBakeRecord(it, ensuredState.lang, nowMs) }
+            when (val res = syncRepository.syncBakes(ensuredState.serverBaseUrl, payloads)) {
+                is BakeSyncResult.Success -> {
+                    dataStore.updateState { s ->
+                        s.copy(
+                            bakes = s.safeBakes.map { b ->
+                                if (b.id in ids) {
+                                    b.copy(syncStatus = BakeSyncStatus.SYNCED, lastSyncError = null)
+                                } else {
+                                    b
+                                }
+                            }
+                        )
+                    }
+                    emitToast(tr.toastSyncSuccess(res.data.syncedCount))
+                }
+                is BakeSyncResult.Failure -> {
+                    dataStore.updateState { s ->
+                        s.copy(
+                            bakes = s.safeBakes.map { b ->
+                                if (b.id in ids) {
+                                    b.copy(syncStatus = BakeSyncStatus.FAILED, lastSyncError = res.message)
+                                } else {
+                                    b
+                                }
+                            }
+                        )
+                    }
+                    emitToast(tr.toastSyncFailed(res.message))
+                }
+            }
+        }
+    }
+
+    private suspend fun ensureBakeServerUuid(bakeId: String): Pair<SourdoughState, BakeSession?> {
+        val current = dataStore.getCurrentState()
+        val existing = current.findBake(bakeId) ?: return current to null
+        if (existing.serverUuid.isNotBlank()) return current to existing
+        val generated = UUID.randomUUID().toString()
+        val updated = dataStore.updateState { s ->
+            s.updateBake(bakeId) { b ->
+                if (b.serverUuid.isNotBlank()) b else b.copy(serverUuid = generated)
+            }
+        }
+        return updated to updated.findBake(bakeId)
+    }
+
+    private suspend fun ensureAllBakesServerUuid(): SourdoughState {
+        val current = dataStore.getCurrentState()
+        if (current.safeBakes.all { it.serverUuid.isNotBlank() }) return current
+        return dataStore.updateState { s ->
+            s.copy(
+                bakes = s.safeBakes.map { b ->
+                    if (b.serverUuid.isNotBlank()) b else b.copy(serverUuid = UUID.randomUUID().toString())
+                }
+            )
+        }
+    }
+
+    private suspend fun syncBakeInternal(bakeId: String, showToast: Boolean) {
+        val (ensuredState, bake) = ensureBakeServerUuid(bakeId)
+        if (bake == null) return
+        val tr = Strings.forLang(ensuredState.lang)
+        val nowMs = System.currentTimeMillis()
+
+        dataStore.updateState { s ->
+            s.updateBake(bakeId) { b ->
+                b.copy(syncStatus = BakeSyncStatus.SYNCING, lastSyncError = null)
+            }
+        }
+
+        val payload = BakeSyncFormatter.buildBakeRecord(bake, ensuredState.lang, nowMs)
+        when (val res = syncRepository.upsertBake(ensuredState.serverBaseUrl, payload)) {
+            is BakeSyncResult.Success -> {
+                dataStore.updateState { s ->
+                    s.updateBake(bakeId) { b ->
+                        b.copy(syncStatus = BakeSyncStatus.SYNCED, lastSyncError = null)
+                    }
+                }
+                if (showToast) {
+                    emitToast(tr.toastSyncSuccess(1))
+                }
+            }
+            is BakeSyncResult.Failure -> {
+                dataStore.updateState { s ->
+                    s.updateBake(bakeId) { b ->
+                        b.copy(syncStatus = BakeSyncStatus.FAILED, lastSyncError = res.message)
+                    }
+                }
+                if (showToast) {
+                    emitToast(tr.toastSyncFailed(res.message))
+                }
+            }
         }
     }
 

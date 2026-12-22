@@ -5,6 +5,7 @@ import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.BakeMediaSessionManager
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
+import com.sourdough.timer.data.BakeSyncRepository
 import com.sourdough.timer.data.SourdoughDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,8 @@ class SourdoughApp : Application() {
 
     lateinit var mediaSessionManager: BakeMediaSessionManager
         private set
+
+    val bakeSyncRepository: BakeSyncRepository by lazy { BakeSyncRepository() }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

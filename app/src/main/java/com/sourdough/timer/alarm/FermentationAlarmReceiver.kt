@@ -137,7 +137,8 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                         flourGrams = updatedBake.flourGrams,
                         loafCount = updatedBake.loafCount,
                         bakeId = updatedBake.id,
-                        bakeName = bakeNameForAlert
+                        bakeName = bakeNameForAlert,
+                        ringtoneUri = updated.alarmRingtoneUri
                     )
                 } catch (_: Exception) {
                     NotificationHelper.showFallbackNotification(

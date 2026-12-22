@@ -16,25 +16,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +93,7 @@ fun RecipeScreen(
 
     var flourInputText by remember { mutableStateOf(state.flourGrams.toString()) }
     var wasFocused by remember { mutableStateOf(false) }
+    var showPrepInfoDialog by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(state.flourGrams) {
@@ -132,21 +140,31 @@ fun RecipeScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.text
                         )
-                        Text(
-                            text = if (scalingLocked) {
-                                strings.prepBatchSummary(
+                        if (scalingLocked) {
+                            Text(
+                                text = strings.prepBatchSummary(
                                     calculatedIng.flourGrams,
                                     calculatedIng.loafCount,
                                     calculatedIng.totalDoughWeightGrams
-                                )
-                            } else {
-                                strings.ingredientsHint
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = if (scalingLocked) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = if (scalingLocked) colors.accent else colors.textMuted
+                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.accent
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showPrepInfoDialog = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = strings.stageInfoDesc,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -367,8 +385,8 @@ fun RecipeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.Top,
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Checkbox(
@@ -380,97 +398,16 @@ fun RecipeScreen(
                                         checkmarkColor = colors.onSuccess
                                     )
                                 )
-                                Column(
+                                Text(
+                                    text = ingredient.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = if (isChecked) colors.textMuted else colors.text,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(top = 8.dp, bottom = 4.dp, end = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = ingredient.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
-                                        ),
-                                        color = if (isChecked) colors.textMuted else colors.text
-                                    )
-                                    Text(
-                                        text = ingredient.detail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Compact Mixing & Starter Card (pre-bulk steps only)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = strings.prepMixingTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    mixingSteps.forEach { step ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.background,
-                            border = BorderStroke(1.dp, colors.border),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentSoft),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = step.num.toString(),
-                                        color = colors.accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = step.title(state.lang),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.text
-                                    )
-                                    Text(
-                                        text = step.body(state.lang),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textMuted
-                                    )
-                                }
+                                        .padding(end = 4.dp)
+                                )
                             }
                         }
                     }
@@ -505,6 +442,101 @@ fun RecipeScreen(
                 )
             }
         }
+    }
+
+    if (showPrepInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrepInfoDialog = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = strings.prepTipsTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.prepFlourTip(
+                            calculatedIng.whiteWheatGrams,
+                            calculatedIng.wholemealGrams,
+                            calculatedIng.ryeGrams
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.text
+                    )
+                    Text(
+                        text = strings.prepStarterTip(
+                            calculatedIng.morningMatureStarterMinGrams,
+                            calculatedIng.morningMatureStarterMaxGrams,
+                            calculatedIng.morningWaterGrams,
+                            calculatedIng.morningFlourGrams
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                    HorizontalDivider(color = colors.border)
+                    Text(
+                        text = strings.prepMixingTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text
+                    )
+                    mixingSteps.forEach { step ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = step.num.toString(),
+                                    color = colors.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = step.title(state.lang),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.text
+                                )
+                                Text(
+                                    text = step.body(state.lang),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrepInfoDialog = false }) {
+                    Text(
+                        text = strings.closeBtn,
+                        color = colors.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
     }
 }
 

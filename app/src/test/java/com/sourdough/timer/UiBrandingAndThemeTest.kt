@@ -12,6 +12,7 @@ import com.sourdough.timer.ui.theme.LightSourdoughColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiBrandingAndThemeTest {
@@ -76,9 +77,11 @@ class UiBrandingAndThemeTest {
         val en = Strings.forLang(AppLanguage.EN)
         val fr = Strings.forLang(AppLanguage.FR)
 
-        assertEquals("Levain & Hearth", en.appTitle)
-        assertEquals("Levain & Fournil", fr.appTitle)
+        assertEquals("Crumb", en.appTitle)
+        assertEquals("Crumb", fr.appTitle)
 
+        assertTrue(en.appSubtitle.isEmpty())
+        assertTrue(fr.appSubtitle.isEmpty())
         assertFalse(en.appSubtitle.contains("5h00"))
         assertFalse(en.appSubtitle.contains("7 folds"))
         assertFalse(fr.appSubtitle.contains("5h00"))

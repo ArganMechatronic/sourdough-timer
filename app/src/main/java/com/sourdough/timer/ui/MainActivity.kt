@@ -1,7 +1,10 @@
 package com.sourdough.timer.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -96,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleBakeIntent(intent)
     }
 
@@ -118,8 +124,10 @@ private fun SourdoughAppRoot(
     viewModel: SourdoughViewModel
 ) {
     val colors = SourdoughTheme.colors
+    val context = LocalContext.current
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val canPostNotifications by viewModel.canPostNotifications.collectAsStateWithLifecycle()
+    val serverHealthState by viewModel.serverHealthState.collectAsStateWithLifecycle()
 
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -130,6 +138,30 @@ private fun SourdoughAppRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.onNotificationPermissionResult(granted)
+    }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.let { data ->
+                IntentCompat.getParcelableExtra(
+                    data,
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    Uri::class.java
+                )
+            }
+            if (uri == null) {
+                viewModel.setAlarmRingtone(null, null)
+            } else {
+                val title = try {
+                    RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+                } catch (_: Exception) {
+                    null
+                }
+                viewModel.setAlarmRingtone(uri.toString(), title)
+            }
+        }
     }
 
     // Request POST_NOTIFICATIONS cleanly on first launch on Android 13+ if not yet granted
@@ -183,13 +215,40 @@ private fun SourdoughAppRoot(
                     lang = state.lang,
                     themeMode = state.themeMode,
                     muted = state.muted,
+                    alarmRingtoneTitle = state.alarmRingtoneTitle,
                     feedReminderEnabled = state.feedReminderEnabled,
                     feedReminderHour = state.feedReminderHour,
                     feedReminderMinute = state.feedReminderMinute,
+                    serverBaseUrl = state.serverBaseUrl,
+                    serverHealthState = serverHealthState,
                     onLanguageSelected = viewModel::setLanguage,
                     onThemeModeSelected = viewModel::setThemeMode,
                     onToggleMute = viewModel::toggleMute,
-                    onUpdateFeedReminder = viewModel::updateFeedReminder
+                    onPickRingtone = {
+                        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        val existingUri = state.alarmRingtoneUri
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { raw ->
+                                try {
+                                    Uri.parse(raw)
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            } ?: defaultUri
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, strings.settingsRingtonePickerTitle)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        }
+                        ringtonePickerLauncher.launch(intent)
+                    },
+                    onUpdateFeedReminder = viewModel::updateFeedReminder,
+                    onCheckServerHealth = viewModel::checkServerHealth,
+                    onSaveServerUrl = viewModel::updateServerBaseUrl,
+                    onSyncAllBakes = viewModel::syncAllBakes
                 )
 
                 // Show alert banner for whichever bake is currently ringing (preferring active bake)
@@ -251,7 +310,9 @@ private fun SourdoughAppRoot(
                     onStartBaking = viewModel::startBaking,
                     onProceedToCooling = viewModel::proceedToCooling,
                     onFinishBake = viewModel::finishBake,
-                    onUnmuteSound = viewModel::unmuteSound
+                    onUnmuteSound = viewModel::unmuteSound,
+                    onUpdateBakeName = viewModel::updateActiveBakeName,
+                    onSyncActiveBake = viewModel::syncActiveBake
                 )
             }
         }

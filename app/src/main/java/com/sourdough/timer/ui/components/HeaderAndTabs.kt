@@ -24,8 +24,11 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -36,6 +39,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -63,6 +68,7 @@ import com.sourdough.timer.R
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.ThemeMode
 import com.sourdough.timer.i18n.AppStrings
+import com.sourdough.timer.ui.ServerHealthUiState
 import com.sourdough.timer.ui.theme.SourdoughTheme
 import java.util.Locale
 
@@ -72,27 +78,36 @@ fun AppHeader(
     lang: AppLanguage,
     themeMode: ThemeMode,
     muted: Boolean,
+    alarmRingtoneTitle: String?,
     feedReminderEnabled: Boolean,
     feedReminderHour: Int,
     feedReminderMinute: Int,
+    serverBaseUrl: String,
+    serverHealthState: ServerHealthUiState,
     onLanguageSelected: (AppLanguage) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onToggleMute: () -> Unit,
+    onPickRingtone: () -> Unit,
     onUpdateFeedReminder: (Boolean, Int, Int) -> Unit,
+    onCheckServerHealth: (String?) -> Unit,
+    onSaveServerUrl: (String) -> Unit,
+    onSyncAllBakes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showFeedTimeDialog by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
     val colors = SourdoughTheme.colors
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .align(Alignment.Center)
+                .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.accentSoft)
                 .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp)),
@@ -101,24 +116,7 @@ fun AppHeader(
             Image(
                 painter = painterResource(id = R.drawable.ic_brand_emblem),
                 contentDescription = strings.appTitle,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = strings.appTitle,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = strings.appSubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.size(32.dp)
             )
         }
 
@@ -127,7 +125,8 @@ fun AppHeader(
             color = colors.surface,
             border = BorderStroke(1.dp, colors.border),
             modifier = Modifier
-                .size(42.dp)
+                .align(Alignment.CenterEnd)
+                .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable { showSettingsDialog = true }
         ) {
@@ -148,16 +147,20 @@ fun AppHeader(
             lang = lang,
             themeMode = themeMode,
             muted = muted,
+            alarmRingtoneTitle = alarmRingtoneTitle,
             feedReminderEnabled = feedReminderEnabled,
             feedReminderHour = feedReminderHour,
             feedReminderMinute = feedReminderMinute,
+            serverBaseUrl = serverBaseUrl,
             onLanguageSelected = onLanguageSelected,
             onThemeModeSelected = onThemeModeSelected,
             onToggleMute = onToggleMute,
+            onPickRingtone = onPickRingtone,
             onToggleFeedReminder = { enabled ->
                 onUpdateFeedReminder(enabled, feedReminderHour, feedReminderMinute)
             },
             onOpenFeedTimePicker = { showFeedTimeDialog = true },
+            onOpenServerSettings = { showServerDialog = true },
             onDismiss = { showSettingsDialog = false }
         )
     }
@@ -175,6 +178,21 @@ fun AppHeader(
             }
         )
     }
+
+    if (showServerDialog) {
+        ServerSettingsDialog(
+            strings = strings,
+            initialUrl = serverBaseUrl,
+            healthState = serverHealthState,
+            onTestConnection = onCheckServerHealth,
+            onSyncAllBakes = onSyncAllBakes,
+            onSave = { newUrl ->
+                showServerDialog = false
+                onSaveServerUrl(newUrl)
+            },
+            onDismiss = { showServerDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -183,14 +201,18 @@ private fun SettingsDialog(
     lang: AppLanguage,
     themeMode: ThemeMode,
     muted: Boolean,
+    alarmRingtoneTitle: String?,
     feedReminderEnabled: Boolean,
     feedReminderHour: Int,
     feedReminderMinute: Int,
+    serverBaseUrl: String,
     onLanguageSelected: (AppLanguage) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onToggleMute: () -> Unit,
+    onPickRingtone: () -> Unit,
     onToggleFeedReminder: (Boolean) -> Unit,
     onOpenFeedTimePicker: () -> Unit,
+    onOpenServerSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
@@ -297,6 +319,53 @@ private fun SettingsDialog(
                     )
                 }
 
+                // Alarm Ringtone Picker Row
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.surfaceWarm,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onPickRingtone)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.settingsRingtoneLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.text
+                            )
+                            Text(
+                                text = alarmRingtoneTitle?.takeIf { it.isNotBlank() }
+                                    ?: strings.defaultRingtoneLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 HorizontalDivider(color = colors.border)
 
                 // Daily Starter Feed Reminder
@@ -371,6 +440,54 @@ private fun SettingsDialog(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+                }
+
+                HorizontalDivider(color = colors.border)
+
+                // Local SQLite Server
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.surfaceWarm,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenServerSettings)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.settingsServerLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.text
+                            )
+                            Text(
+                                text = serverBaseUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -567,6 +684,151 @@ private fun FeedReminderDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(enabled, timePickerState.hour, timePickerState.minute) },
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                )
+            ) {
+                Text(strings.saveBtn, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancelBtn, color = colors.textMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ServerSettingsDialog(
+    strings: AppStrings,
+    initialUrl: String,
+    healthState: ServerHealthUiState,
+    onTestConnection: (String?) -> Unit,
+    onSyncAllBakes: () -> Unit,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    var urlText by remember(initialUrl) { mutableStateOf(initialUrl) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(16.dp),
+        title = {
+            Text(
+                text = strings.serverDialogTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    singleLine = true,
+                    label = { Text(strings.serverUrlLabel) },
+                    placeholder = { Text(strings.serverUrlHint, fontSize = 12.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.text,
+                        unfocusedTextColor = colors.text
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = strings.serverUrlHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+
+                when (healthState) {
+                    ServerHealthUiState.Idle -> Unit
+                    ServerHealthUiState.Checking -> {
+                        Text(
+                            text = strings.serverStatusChecking,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                    }
+                    is ServerHealthUiState.Connected -> {
+                        Text(
+                            text = strings.serverStatusConnected(healthState.schemaVersion),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = colors.success
+                        )
+                    }
+                    is ServerHealthUiState.Offline -> {
+                        Text(
+                            text = strings.serverStatusOffline(healthState.message),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.alert
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onTestConnection(urlText) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colors.accentBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.accentSoft,
+                            contentColor = colors.accent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = strings.serverTestConnectionBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            onSave(urlText)
+                            onSyncAllBakes()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.surfaceWarm,
+                            contentColor = colors.text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = strings.serverSyncAllBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(urlText) },
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,

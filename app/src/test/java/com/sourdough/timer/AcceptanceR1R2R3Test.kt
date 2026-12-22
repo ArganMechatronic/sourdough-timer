@@ -245,10 +245,12 @@ class AcceptanceR1R2R3Test {
             assertFalse("Unexpected legacy token '$token' in Strings.kt", stringsKt.contains(token))
         }
 
-        // Old branding absent; new branding & emblem present
+        // Old branding absent; new Crumb branding & centered emblem present
         assertFalse(stringsXml.contains("Sourdough Timer"))
-        assertTrue(stringsXml.contains("Levain &amp; Hearth"))
+        assertFalse(stringsXml.contains("Levain &amp; Hearth"))
+        assertTrue(stringsXml.contains("<string name=\"app_name\">Crumb</string>"))
         assertTrue(headerAndTabs.contains("ic_brand_emblem"))
+        assertFalse(headerAndTabs.contains("appSubtitle"))
         assertTrue(File(mainDir, "res/drawable/ic_brand_emblem.xml").exists())
 
         // Dark mode resources & AlarmActivity themeMode wiring
@@ -261,8 +263,9 @@ class AcceptanceR1R2R3Test {
         assertFalse(mainActivity.contains("SegmentedTabs"))
         assertTrue(headerAndTabs.contains("SettingsDialog"))
 
-        // Highlighted Expected Finish callout used across stages
-        assertTrue(timerScreen.contains("ExpectedFinishCallout"))
+        // Minimal stage cards: ExpectedFinishCallout removed, optional tips behind StageInfoDialog
+        assertFalse(timerScreen.contains("ExpectedFinishCallout"))
+        assertTrue(timerScreen.contains("StageInfoDialog"))
     }
 
     @Test

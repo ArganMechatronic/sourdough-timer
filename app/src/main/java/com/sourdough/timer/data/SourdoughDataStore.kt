@@ -44,6 +44,9 @@ class SourdoughDataStore(private val context: Context) {
         val FEED_REMINDER_MINUTE = intPreferencesKey("feed_reminder_minute")
         val BAKES_ENCODED = stringPreferencesKey("bakes_encoded")
         val ACTIVE_BAKE_ID = stringPreferencesKey("active_bake_id")
+        val ALARM_RINGTONE_URI = stringPreferencesKey("alarm_ringtone_uri")
+        val ALARM_RINGTONE_TITLE = stringPreferencesKey("alarm_ringtone_title")
+        val SERVER_BASE_URL = stringPreferencesKey("server_base_url")
     }
 
     val stateFlow: Flow<SourdoughState> = context.sourdoughDataStore.data.map { prefs ->
@@ -86,7 +89,10 @@ class SourdoughDataStore(private val context: Context) {
             feedReminderHour = prefs[Keys.FEED_REMINDER_HOUR],
             feedReminderMinute = prefs[Keys.FEED_REMINDER_MINUTE],
             bakesEncoded = prefs[Keys.BAKES_ENCODED],
-            activeBakeId = prefs[Keys.ACTIVE_BAKE_ID]
+            activeBakeId = prefs[Keys.ACTIVE_BAKE_ID],
+            alarmRingtoneUri = prefs[Keys.ALARM_RINGTONE_URI],
+            alarmRingtoneTitle = prefs[Keys.ALARM_RINGTONE_TITLE],
+            serverBaseUrl = prefs[Keys.SERVER_BASE_URL]
         )
     }
 
@@ -133,6 +139,17 @@ class SourdoughDataStore(private val context: Context) {
         prefs[Keys.FEED_REMINDER_MINUTE] = state.feedReminderMinute.coerceIn(0, 59)
         prefs[Keys.BAKES_ENCODED] = BakeSessionCodec.encode(state.safeBakes)
         prefs[Keys.ACTIVE_BAKE_ID] = active.id
+        if (!state.alarmRingtoneUri.isNullOrBlank()) {
+            prefs[Keys.ALARM_RINGTONE_URI] = state.alarmRingtoneUri
+        } else {
+            prefs.remove(Keys.ALARM_RINGTONE_URI)
+        }
+        if (!state.alarmRingtoneTitle.isNullOrBlank()) {
+            prefs[Keys.ALARM_RINGTONE_TITLE] = state.alarmRingtoneTitle
+        } else {
+            prefs.remove(Keys.ALARM_RINGTONE_TITLE)
+        }
+        prefs[Keys.SERVER_BASE_URL] = BakeSyncFormatter.normalizeBaseUrl(state.serverBaseUrl)
     }
 
     internal companion object {
@@ -159,7 +176,10 @@ class SourdoughDataStore(private val context: Context) {
             rawFridgeStart: Long? = null,
             accumulatedPrepMs: Long? = null,
             bakesEncoded: String? = null,
-            activeBakeId: String? = null
+            activeBakeId: String? = null,
+            alarmRingtoneUri: String? = null,
+            alarmRingtoneTitle: String? = null,
+            serverBaseUrl: String? = null
         ): SourdoughState {
             val decodedBakes = BakeSessionCodec.decode(bakesEncoded)
             val resolvedBakes = if (decodedBakes.isNotEmpty()) {
@@ -208,6 +228,11 @@ class SourdoughDataStore(private val context: Context) {
                 feedReminderEnabled = feedReminderEnabled ?: true,
                 feedReminderHour = (feedReminderHour ?: 9).coerceIn(0, 23),
                 feedReminderMinute = (feedReminderMinute ?: 0).coerceIn(0, 59),
+                alarmRingtoneUri = alarmRingtoneUri?.takeIf { it.isNotBlank() },
+                alarmRingtoneTitle = alarmRingtoneTitle?.takeIf { it.isNotBlank() },
+                serverBaseUrl = BakeSyncFormatter.normalizeBaseUrl(
+                    serverBaseUrl ?: DEFAULT_SERVER_BASE_URL
+                ),
                 bakes = resolvedBakes,
                 activeBakeId = resolvedActiveId
             )

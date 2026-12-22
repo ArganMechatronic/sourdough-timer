@@ -1,0 +1,425 @@
+package com.sourdough.timer
+
+import com.sourdough.timer.alarm.buildOngoingBakeSummary
+import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.BakeSession
+import com.sourdough.timer.data.BakeSessionCodec
+import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.BakeSyncStatus
+import com.sourdough.timer.data.OvenPhase
+import com.sourdough.timer.data.ScalingCalculator
+import com.sourdough.timer.data.SourdoughDataStore
+import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TimerStatus
+import com.sourdough.timer.i18n.Strings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+
+class CrumbFeaturesTest {
+
+    @Test
+    fun stringsXmlHasCrumbAndBrandVectorsHaveSmallerCurvedSlashes() {
+        val mainDir = locateAppMainDir()
+
+        // 1. strings.xml app_name is Crumb
+        val stringsDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File(mainDir, "res/values/strings.xml"))
+        val stringNodes = stringsDoc.getElementsByTagName("string")
+        var appNameValue: String? = null
+        for (i in 0 until stringNodes.length) {
+            val el = stringNodes.item(i)
+            val nameAttr = el.attributes?.getNamedItem("name")?.nodeValue
+            if (nameAttr == "app_name") {
+                appNameValue = el.textContent
+            }
+        }
+        assertEquals("Crumb", appNameValue)
+
+        // 2. ic_brand_emblem.xml curved #FAF6F0 slashes within reduced bounding box (48x48 viewport)
+        val emblemSlashes = extractWhiteSlashPaths(File(mainDir, "res/drawable/ic_brand_emblem.xml"))
+        assertEquals(2, emblemSlashes.size)
+        for (slash in emblemSlashes) {
+            assertTrue("Expected curved Bezier arc in emblem slash: $slash", slash.contains("C"))
+            val coords = extractCoordinatePairs(slash)
+            assertTrue(coords.isNotEmpty())
+            val xs = coords.map { it.first }
+            val ys = coords.map { it.second }
+            assertTrue("Emblem slash x=${xs.min()}..${xs.max()} outside [17.4, 29.1]", xs.min() >= 17.4 && xs.max() <= 29.1)
+            assertTrue("Emblem slash y=${ys.min()}..${ys.max()} outside [23.6, 30.9]", ys.min() >= 23.6 && ys.max() <= 30.9)
+            // Boule dome height is 18.5 (y=20..38.5); reduced slash height must stay <= 40%
+            assertTrue("Emblem slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 7.5)
+        }
+
+        // 3. ic_launcher_foreground.xml curved #FAF6F0 slashes within reduced bounding box (108x108 viewport)
+        val launcherSlashes = extractWhiteSlashPaths(File(mainDir, "res/drawable/ic_launcher_foreground.xml"))
+        assertEquals(2, launcherSlashes.size)
+        for (slash in launcherSlashes) {
+            assertTrue("Expected curved Bezier arc in launcher slash: $slash", slash.contains("C"))
+            val coords = extractCoordinatePairs(slash)
+            assertTrue(coords.isNotEmpty())
+            val xs = coords.map { it.first }
+            val ys = coords.map { it.second }
+            assertTrue("Launcher slash x=${xs.min()}..${xs.max()} outside [38.9, 63.7]", xs.min() >= 38.9 && xs.max() <= 63.7)
+            assertTrue("Launcher slash y=${ys.min()}..${ys.max()} outside [37.7, 53.1]", ys.min() >= 37.7 && ys.max() <= 53.1)
+            // Boule dome height is 52 (y=28..80); reduced slash height must stay <= 35%
+            assertTrue("Launcher slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 18.0)
+        }
+
+        // 4. AppHeader centers emblem without appTitle or appSubtitle text
+        val headerSrc = File(mainDir, "java/com/sourdough/timer/ui/components/HeaderAndTabs.kt").readText()
+        val appHeaderBody = headerSrc.substringAfter("fun AppHeader(").substringBefore("if (showSettingsDialog)")
+        assertTrue(appHeaderBody.contains("Alignment.Center"))
+        assertTrue(appHeaderBody.contains("Alignment.CenterEnd"))
+        assertTrue(appHeaderBody.contains("ic_brand_emblem"))
+        assertFalse(appHeaderBody.contains("appSubtitle"))
+        assertFalse(appHeaderBody.contains("Text("))
+    }
+
+    @Test
+    fun stageNamingUsesShapingToBannetonWithNoBallOrParentheticalsOnDefaultCopy() {
+        val en = Strings.forLang(AppLanguage.EN)
+        val fr = Strings.forLang(AppLanguage.FR)
+
+        assertEquals("Shaping", en.stageShape1Short)
+        assertEquals("Banneton", en.stageShape2Short)
+        assertEquals("Shaping", en.firstShapingTitle)
+        assertEquals("Banneton", en.secondShapingTitle)
+
+        assertEquals("Façonnage", fr.stageShape1Short)
+        assertEquals("Banneton", fr.stageShape2Short)
+        assertEquals("Façonnage", fr.firstShapingTitle)
+        assertEquals("Banneton", fr.secondShapingTitle)
+
+        for (tr in listOf(en, fr)) {
+            val defaultStrings = listOf(
+                tr.appTitle,
+                tr.stagePrepShort,
+                tr.stageBulkShort,
+                tr.stageShape1Short,
+                tr.stageShape2Short,
+                tr.stageFridgeShort,
+                tr.stageBakeShort,
+                tr.stageCoolShort,
+                tr.stageDoneShort,
+                tr.firstShapingTitle,
+                tr.secondShapingTitle,
+                tr.coldProofTitle,
+                tr.bakingTitle,
+                tr.coolingTitle,
+                tr.proceedFirstShapingBtn,
+                tr.proceedSecondShapingBtn,
+                tr.putInFridgeBtn,
+                tr.startBakingBtn,
+                tr.btnRestart,
+                tr.remainingLabel,
+                tr.remainingGenericLabel("5h"),
+                tr.ingredientsTitle,
+                tr.expectedFinishSub,
+                tr.coldProofStatusOptimal,
+                tr.secondShapingStep2,
+                tr.ongoingFirstShapingSubtitle("14:00"),
+                tr.ongoingSecondShapingSubtitle,
+                tr.ongoingOvenPhaseSubtitle("1. Closed", 260, "15:00"),
+                tr.alertFirstShapingSub(20, "14:00")
+            )
+            for (s in defaultStrings) {
+                assertFalse("Unexpected 'Ball' in '$s'", s.contains("Ball", ignoreCase = true))
+                assertFalse("Unexpected 'Boule' in '$s'", s.contains("Boule", ignoreCase = true))
+                assertFalse("Unexpected '(' in '$s'", s.contains("("))
+                assertFalse("Unexpected ')' in '$s'", s.contains(")"))
+            }
+        }
+    }
+
+    @Test
+    fun ringtoneAndServerUrlPersistAcrossResetDataStoreAndCodecCompatibility() {
+        val original = SourdoughState(
+            lang = AppLanguage.EN,
+            flourGrams = 750,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            status = TimerStatus.RUNNING,
+            startTimestamp = 1_700_000_000_000L,
+            alarmRingtoneUri = "content://media/internal/audio/media/42",
+            alarmRingtoneTitle = "Boulangerie Chime",
+            serverBaseUrl = "http://192.168.1.25:8765"
+        ).updateActiveBake {
+            it.copy(
+                serverUuid = "old-bake-uuid-1",
+                syncStatus = BakeSyncStatus.SYNCED,
+                lastSyncError = null
+            )
+        }
+
+        val afterReset = original.afterReset()
+        assertEquals("content://media/internal/audio/media/42", afterReset.alarmRingtoneUri)
+        assertEquals("Boulangerie Chime", afterReset.alarmRingtoneTitle)
+        assertEquals("http://192.168.1.25:8765", afterReset.serverBaseUrl)
+        assertEquals(BakeStage.PREPARATION, afterReset.bakeStage)
+        assertEquals(BakeSyncStatus.IDLE, afterReset.activeBake.syncStatus)
+        assertTrue(afterReset.activeBake.serverUuid.isNotBlank())
+        assertNotEquals("old-bake-uuid-1", afterReset.activeBake.serverUuid)
+
+        val mapped = SourdoughDataStore.mapValuesToState(
+            alarmRingtoneUri = "content://settings/system/alarm_alert",
+            alarmRingtoneTitle = "Morning Bell",
+            serverBaseUrl = "192.168.1.99:8765/"
+        )
+        assertEquals("content://settings/system/alarm_alert", mapped.alarmRingtoneUri)
+        assertEquals("Morning Bell", mapped.alarmRingtoneTitle)
+        assertEquals("http://192.168.1.99:8765", mapped.serverBaseUrl)
+
+        val blankRingtoneMapped = SourdoughDataStore.mapValuesToState(
+            alarmRingtoneUri = "   ",
+            alarmRingtoneTitle = ""
+        )
+        assertNull(blankRingtoneMapped.alarmRingtoneUri)
+        assertNull(blankRingtoneMapped.alarmRingtoneTitle)
+
+        // Legacy 17-field BakeSessionCodec line decodes cleanly with default sync fields
+        val legacy17Line = listOf(
+            "bake-legacy",
+            "0",
+            "Heritage Loaf",
+            "1700000000000",
+            "600",
+            "1",
+            "cold_proof",
+            "closed",
+            "1700001000000",
+            "18000000",
+            "flour,salt",
+            "running",
+            "1700001000000",
+            "0",
+            "1,2",
+            "1,2",
+            "0"
+        ).joinToString("\t")
+
+        val decodedLegacy = BakeSessionCodec.decode(legacy17Line)
+        assertEquals(1, decodedLegacy.size)
+        val legacyBake = decodedLegacy.first()
+        assertEquals("bake-legacy", legacyBake.id)
+        assertEquals("Heritage Loaf", legacyBake.name)
+        assertEquals(BakeStage.COLD_PROOF, legacyBake.bakeStage)
+        assertEquals("", legacyBake.serverUuid)
+        assertEquals(BakeSyncStatus.IDLE, legacyBake.syncStatus)
+        assertNull(legacyBake.lastSyncError)
+
+        // 20-field encode/decode round-trip preserves sync metadata
+        val v20Bake = legacyBake.copy(
+            serverUuid = "srv-uuid-20",
+            syncStatus = BakeSyncStatus.FAILED,
+            lastSyncError = "Offline\tRetry,soon"
+        )
+        val encoded20 = BakeSessionCodec.encode(listOf(v20Bake))
+        assertEquals(20, encoded20.split("\t").size)
+        val decoded20 = BakeSessionCodec.decode(encoded20).first()
+        assertEquals("srv-uuid-20", decoded20.serverUuid)
+        assertEquals(BakeSyncStatus.FAILED, decoded20.syncStatus)
+        assertEquals("Offline\tRetry,soon", decoded20.lastSyncError)
+    }
+
+    @Test
+    fun ongoingBakeSummaryPrioritizesOvertimeThenSelectedActiveBakeThenNextFinishing() {
+        val t0 = 1_700_000_000_000L
+        val timings500 = ScalingCalculator.timings(500, 1)
+
+        val fridgeBake = BakeSession(
+            id = "bake-fridge",
+            slot = 0,
+            name = "Fridge Loaf",
+            bakeStage = BakeStage.COLD_PROOF,
+            fridgeStartTimestamp = t0 - 5 * 3_600_000L,
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0 - 5 * 3_600_000L
+        )
+        val runningOvenBake = BakeSession(
+            id = "bake-oven",
+            slot = 1,
+            name = "Oven Loaf",
+            flourGrams = 500,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            ovenPhase = OvenPhase.CLOSED,
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0 - 10 * 60_000L
+        )
+        val prepBake = BakeSession(
+            id = "bake-prep",
+            slot = 2,
+            name = "Prep Loaf",
+            bakeStage = BakeStage.PREPARATION,
+            status = TimerStatus.IDLE
+        )
+
+        // 1. Selected active bake (fridgeBake) wins over another active bake when no oven overtime exists
+        val selectedActiveState = SourdoughState(
+            lang = AppLanguage.EN,
+            bakes = listOf(fridgeBake, runningOvenBake, prepBake),
+            activeBakeId = "bake-fridge"
+        )
+        val selectedSummary = buildOngoingBakeSummary(selectedActiveState, t0)
+        assertEquals("bake-fridge", selectedSummary.bakeId)
+        assertTrue(selectedSummary.title.contains("Fridge Loaf"))
+        assertTrue(selectedSummary.title.contains("+1 active"))
+
+        // 2. Inactive selected bake (prepBake) falls back to next-finishing active bake (runningOvenBake)
+        val inactiveSelectedState = selectedActiveState.copy(activeBakeId = "bake-prep")
+        val fallbackSummary = buildOngoingBakeSummary(inactiveSelectedState, t0)
+        assertEquals("bake-oven", fallbackSummary.bakeId)
+        assertTrue(fallbackSummary.title.contains("Oven Loaf"))
+
+        // 3. Unconfirmed finished baking (oven overtime) overrides even a selected active bake
+        val overtimeOvenBake = runningOvenBake.copy(
+            status = TimerStatus.FINISHED,
+            startTimestamp = t0 - timings500.totalBakingDurationMs - 120_000L
+        )
+        val overtimeState = SourdoughState(
+            lang = AppLanguage.EN,
+            bakes = listOf(fridgeBake, overtimeOvenBake),
+            activeBakeId = "bake-fridge"
+        )
+        val overtimeSummary = buildOngoingBakeSummary(overtimeState, t0)
+        assertEquals("bake-oven", overtimeSummary.bakeId)
+        assertFalse(overtimeSummary.isCountdown)
+        assertEquals(120_000L, overtimeSummary.timerDisplayMs)
+    }
+
+    @Test
+    fun ongoingBakeSummaryTimerDisplayMsAndCountdownAcrossAllSixActiveStages() {
+        val t0 = 1_700_000_000_000L
+        val tm = ScalingCalculator.timings(500, 1)
+
+        // 1. BULK_FERMENTATION: countdown to next fold (+40m fold at 15m elapsed -> 25m remaining)
+        val bulk = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.BULK_FERMENTATION,
+                status = TimerStatus.RUNNING,
+                startTimestamp = t0 - 15 * 60_000L
+            ),
+            t0
+        )
+        assertTrue(bulk.isActive)
+        assertTrue(bulk.isCountdown)
+        assertEquals(25 * 60_000L, bulk.timerDisplayMs)
+        assertEquals("Bulk", bulk.stageName)
+
+        // 2. FIRST_SHAPING: countdown to end of 20m bench rest
+        val shape1 = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.FIRST_SHAPING,
+                status = TimerStatus.RUNNING,
+                startTimestamp = t0 - 6 * 60_000L
+            ),
+            t0
+        )
+        assertTrue(shape1.isActive)
+        assertTrue(shape1.isCountdown)
+        assertEquals(14 * 60_000L, shape1.timerDisplayMs)
+        assertEquals("Shaping", shape1.stageName)
+
+        // 3. SECOND_SHAPING: untimed manual stage in Banneton
+        val shape2 = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.SECOND_SHAPING,
+                status = TimerStatus.IDLE
+            ),
+            t0
+        )
+        assertTrue(shape2.isActive)
+        assertFalse(shape2.isRunning)
+        assertFalse(shape2.isCountdown)
+        assertEquals(0L, shape2.timerDisplayMs)
+        assertEquals(0L, shape2.totalMs)
+        assertEquals("Banneton", shape2.stageName)
+
+        // 4. COLD_PROOF: count-up chronometer
+        val coldProof = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.COLD_PROOF,
+                fridgeStartTimestamp = t0 - 4 * 3_600_000L,
+                status = TimerStatus.RUNNING,
+                startTimestamp = t0 - 4 * 3_600_000L
+            ),
+            t0
+        )
+        assertTrue(coldProof.isActive)
+        assertTrue(coldProof.usesChronometer)
+        assertFalse(coldProof.isCountdown)
+        assertEquals(4 * 3_600_000L, coldProof.timerDisplayMs)
+
+        // 5. BAKING: phase-scoped countdown (e.g. 25m elapsed -> 5m into 20m OPEN phase -> 15m left)
+        val bakingOpen = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.BAKING,
+                ovenPhase = OvenPhase.CLOSED,
+                status = TimerStatus.RUNNING,
+                startTimestamp = t0 - 25 * 60_000L
+            ),
+            t0
+        )
+        assertTrue(bakingOpen.isActive)
+        assertTrue(bakingOpen.isCountdown)
+        assertEquals(15 * 60_000L, bakingOpen.timerDisplayMs)
+        assertEquals(tm.totalBakingDurationMs, bakingOpen.totalMs)
+
+        // 6. COOLING: countdown to end of 60m wire-rack cooling
+        val cooling = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.COOLING,
+                status = TimerStatus.RUNNING,
+                startTimestamp = t0 - 18 * 60_000L
+            ),
+            t0
+        )
+        assertTrue(cooling.isActive)
+        assertTrue(cooling.isCountdown)
+        assertEquals(42 * 60_000L, cooling.timerDisplayMs)
+    }
+
+    private fun extractWhiteSlashPaths(vectorFile: File): List<String> {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(vectorFile)
+        val paths = doc.getElementsByTagName("path")
+        val result = mutableListOf<String>()
+        for (i in 0 until paths.length) {
+            val attrs = paths.item(i).attributes ?: continue
+            val fill = attrs.getNamedItem("android:fillColor")?.nodeValue
+            val pathData = attrs.getNamedItem("android:pathData")?.nodeValue
+            if (fill.equals("#FAF6F0", ignoreCase = true) && !pathData.isNullOrBlank()) {
+                result += pathData
+            }
+        }
+        return result
+    }
+
+    private fun extractCoordinatePairs(pathData: String): List<Pair<Double, Double>> {
+        val regex = Regex("""(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)""")
+        return regex.findAll(pathData).map { match ->
+            match.groupValues[1].toDouble() to match.groupValues[2].toDouble()
+        }.toList()
+    }
+
+    private fun locateAppMainDir(): File {
+        val candidates = listOf(
+            File("src/main"),
+            File("app/src/main"),
+            File("/home/argan/sourdough/app/src/main")
+        )
+        return candidates.firstOrNull { it.isDirectory && File(it, "AndroidManifest.xml").exists() }
+            ?: error("Unable to locate app/src/main from user.dir=${System.getProperty("user.dir")}")
+    }
+}
