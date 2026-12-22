@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.data.activeStageDurationMs
@@ -36,7 +37,15 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                 val dataStore = SourdoughDataStore(context.applicationContext)
                 val current = dataStore.getCurrentState()
                 val target = resolveAlarmTarget(targetId, current) ?: return@launch
-                if (current.status != TimerStatus.RUNNING ||
+
+                val statusAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
+                    (current.status == TimerStatus.RUNNING || current.status == TimerStatus.FINISHED) &&
+                        BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in current.checkedIds
+                } else {
+                    current.status == TimerStatus.RUNNING
+                }
+
+                if (!statusAllowed ||
                     !isTargetValidForState(target, current) ||
                     targetId in current.checkedIds ||
                     targetId in current.triggeredIds
@@ -46,22 +55,59 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
 
                 val stageDurationMs = activeStageDurationMs(current)
                 val updated = dataStore.updateState { state ->
-                    if (state.status != TimerStatus.RUNNING || !isTargetValidForState(target, state)) {
+                    val stillAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
+                        (state.status == TimerStatus.RUNNING || state.status == TimerStatus.FINISHED) &&
+                            BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds
+                    } else {
+                        state.status == TimerStatus.RUNNING
+                    }
+                    if (!stillAllowed || !isTargetValidForState(target, state)) {
                         return@updateState state
                     }
                     val newTriggered = state.triggeredIds + targetId
-                    if (target.stopsTimerOnTrigger) {
-                        state.copy(
-                            status = TimerStatus.FINISHED,
-                            pausedElapsedMs = stageDurationMs,
-                            triggeredIds = newTriggered,
-                            activeAlertId = targetId
-                        )
-                    } else {
-                        state.copy(
-                            triggeredIds = newTriggered,
-                            activeAlertId = targetId
-                        )
+                    when (target) {
+                        is BakeAlarmTarget.OvenPhaseTarget -> {
+                            val nextPhase = target.phase.nextPhase()
+                            if (nextPhase != null) {
+                                // Auto-advance to the next oven phase while keeping the timer RUNNING
+                                state.copy(
+                                    ovenPhase = nextPhase,
+                                    triggeredIds = newTriggered,
+                                    activeAlertId = targetId
+                                )
+                            } else {
+                                state.copy(
+                                    ovenPhase = target.phase,
+                                    status = TimerStatus.FINISHED,
+                                    pausedElapsedMs = stageDurationMs,
+                                    triggeredIds = newTriggered,
+                                    activeAlertId = targetId
+                                )
+                            }
+                        }
+                        is BakeAlarmTarget.OvenOvertimeTarget -> {
+                            state.copy(
+                                status = TimerStatus.FINISHED,
+                                pausedElapsedMs = stageDurationMs,
+                                triggeredIds = newTriggered,
+                                activeAlertId = targetId
+                            )
+                        }
+                        else -> {
+                            if (target.stopsTimerOnTrigger) {
+                                state.copy(
+                                    status = TimerStatus.FINISHED,
+                                    pausedElapsedMs = stageDurationMs,
+                                    triggeredIds = newTriggered,
+                                    activeAlertId = targetId
+                                )
+                            } else {
+                                state.copy(
+                                    triggeredIds = newTriggered,
+                                    activeAlertId = targetId
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -29,7 +29,10 @@ class AlarmScheduler(private val context: Context) {
         cancelBakeAlarms()
 
         val startTs = state.startTimestamp ?: return
-        if (state.status != TimerStatus.RUNNING) return
+        val allowBakingOvertimeOnly = state.bakeStage == BakeStage.BAKING &&
+            state.status == TimerStatus.FINISHED &&
+            BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds
+        if (state.status != TimerStatus.RUNNING && !allowBakingOvertimeOnly) return
 
         val timings = ScalingCalculator.timings(state.flourGrams, state.loafCount)
         when (state.bakeStage) {
@@ -54,12 +57,27 @@ class AlarmScheduler(private val context: Context) {
                 }
             }
             BakeStage.BAKING -> {
-                val target = state.currentOvenTarget()
-                if (target.id !in state.checkedIds && target.id !in state.triggeredIds) {
-                    val triggerAtMs = startTs + timings.ovenDurationMs(state.ovenPhase)
-                    if (triggerAtMs > nowMs) {
-                        val pendingIntent = createStepPendingIntent(context, target.id, triggerAtMs)
+                if (state.status == TimerStatus.RUNNING) {
+                    for (phase in com.sourdough.timer.data.OvenPhase.entries) {
+                        val targetId = BakeAlarmTarget.phaseTargetId(phase)
+                        if (targetId in state.checkedIds || targetId in state.triggeredIds) continue
+                        val triggerAtMs = startTs + timings.ovenPhaseEndOffsetMs(phase)
+                        if (triggerAtMs <= nowMs) continue
+                        val pendingIntent = createStepPendingIntent(context, targetId, triggerAtMs)
                         scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                    }
+                }
+                val overtimeId = BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+                if (BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds &&
+                    overtimeId !in state.checkedIds &&
+                    overtimeId !in state.triggeredIds
+                ) {
+                    val overtimeTriggerAtMs =
+                        startTs + timings.totalBakingDurationMs + BakeAlarmTarget.OVEN_OVERTIME_DELAY_MS
+                    if (overtimeTriggerAtMs > nowMs) {
+                        val pendingIntent =
+                            createStepPendingIntent(context, overtimeId, overtimeTriggerAtMs)
+                        scheduleWakeupAlarm(overtimeTriggerAtMs, pendingIntent)
                     }
                 }
             }
@@ -83,6 +101,10 @@ class AlarmScheduler(private val context: Context) {
 
     fun cancelBakeAlarms() {
         cancelBakeAlarms(context)
+    }
+
+    fun cancelOvenOvertimeAlarm() {
+        cancelOvenOvertimeAlarm(context)
     }
 
     fun cancelFeedReminder() {
@@ -145,6 +167,17 @@ class AlarmScheduler(private val context: Context) {
                 alarmManager.cancel(pendingIntent)
                 pendingIntent.cancel()
             }
+        }
+
+        fun cancelOvenOvertimeAlarm(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pendingIntent = createStepPendingIntent(
+                context,
+                BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME,
+                0L
+            )
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
         }
 
         fun cancelFeedReminder(context: Context) {

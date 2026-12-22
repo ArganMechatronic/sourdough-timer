@@ -204,12 +204,28 @@ data class SourdoughState(
         status != TimerStatus.IDLE ||
             (bakeStage != BakeStage.PREPARATION && bakeStage != BakeStage.BULK_FERMENTATION)
 
-    fun currentOvenTarget(): BakeAlarmTarget.OvenPhaseTarget {
+    fun currentOvenPhase(nowMs: Long): OvenPhase {
+        if (bakeStage != BakeStage.BAKING) return ovenPhase
+        if (status == TimerStatus.IDLE) return OvenPhase.CLOSED
+        val timings = currentTimings()
+        val elapsed = currentStageElapsedMs(nowMs).coerceIn(0L, timings.totalBakingDurationMs)
+        return timings.ovenPhaseAtElapsedMs(elapsed)
+    }
+
+    fun ovenOvertimeMs(nowMs: Long): Long {
+        if (bakeStage != BakeStage.BAKING || status != TimerStatus.FINISHED) return 0L
+        val start = startTimestamp ?: return 0L
+        val endMs = start + currentTimings().totalBakingDurationMs
+        return (nowMs - endMs).coerceAtLeast(0L)
+    }
+
+    fun currentOvenTarget(nowMs: Long = System.currentTimeMillis()): BakeAlarmTarget.OvenPhaseTarget {
         val tm = currentTimings()
+        val phase = currentOvenPhase(nowMs)
         return BakeAlarmTarget.OvenPhaseTarget(
-            phase = ovenPhase,
-            durationMinutes = tm.ovenDurationMinutes(ovenPhase),
-            tempC = tm.ovenTempC(ovenPhase)
+            phase = phase,
+            durationMinutes = tm.ovenDurationMinutes(phase),
+            tempC = tm.ovenTempC(phase)
         )
     }
 }

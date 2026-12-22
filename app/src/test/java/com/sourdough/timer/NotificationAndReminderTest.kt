@@ -186,15 +186,15 @@ class NotificationAndReminderTest {
             SourdoughState(
                 lang = AppLanguage.EN,
                 bakeStage = BakeStage.BAKING,
-                ovenPhase = OvenPhase.OPEN,
+                ovenPhase = OvenPhase.CLOSED,
                 status = TimerStatus.RUNNING,
                 startTimestamp = base
             ),
-            base + 10 * 60_000L
+            base + 25 * 60_000L
         )
         assertTrue(bakingOpen.isActive)
         assertTrue(bakingOpen.isRunning)
-        assertEquals(20 * 60_000L, bakingOpen.totalMs)
+        assertEquals(50 * 60_000L, bakingOpen.totalMs)
         assertTrue(bakingOpen.subtitle.contains("240°C"))
 
         val completed = buildOngoingBakeSummary(

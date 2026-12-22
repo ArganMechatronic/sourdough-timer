@@ -55,26 +55,50 @@ class AcceptanceR1R2R3Test {
         assertEquals(304 * 60_000L, bulkPaused.totalMs)
         assertEquals("Paused", bulkPaused.subtitle)
 
-        // All 3 oven phases produce active summaries with distinct temperatures/subtitles
-        for (phase in OvenPhase.entries) {
+        // All 3 oven phases auto-advance continuously from elapsed time with distinct temperatures
+        val ovenTimings = ScalingCalculator.timings(500, 1)
+        val phaseOffsets = mapOf(
+            OvenPhase.CLOSED to 60_000L,
+            OvenPhase.OPEN to ovenTimings.ovenPhaseStartOffsetMs(OvenPhase.OPEN) + 60_000L,
+            OvenPhase.UPSIDE_DOWN to ovenTimings.ovenPhaseStartOffsetMs(OvenPhase.UPSIDE_DOWN) + 60_000L
+        )
+        for ((phase, elapsed) in phaseOffsets) {
             val runningOven = buildOngoingBakeSummary(
                 SourdoughState(
                     lang = AppLanguage.FR,
                     flourGrams = 500,
                     loafCount = 1,
                     bakeStage = BakeStage.BAKING,
-                    ovenPhase = phase,
+                    ovenPhase = OvenPhase.CLOSED,
                     status = TimerStatus.RUNNING,
                     startTimestamp = t0
                 ),
-                t0 + 60_000L
+                t0 + elapsed
             )
             assertTrue(runningOven.isActive)
             assertTrue(runningOven.isRunning)
             assertFalse(runningOven.usesChronometer)
-            val expectedTemp = ScalingCalculator.timings(500, 1).ovenTempC(phase)
+            assertEquals(ovenTimings.totalBakingDurationMs, runningOven.totalMs)
+            val expectedTemp = ovenTimings.ovenTempC(phase)
             assertTrue(runningOven.subtitle.contains("${expectedTemp}°C"))
         }
+
+        // Finished baking with unconfirmed bread keeps overtime chronometer notification active
+        val finishedOvenStart = t0 - (ovenTimings.totalBakingDurationMs + 90_000L)
+        val ovenOvertimeSummary = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                flourGrams = 500,
+                loafCount = 1,
+                bakeStage = BakeStage.BAKING,
+                status = TimerStatus.FINISHED,
+                startTimestamp = finishedOvenStart
+            ),
+            t0
+        )
+        assertTrue(ovenOvertimeSummary.isActive)
+        assertTrue(ovenOvertimeSummary.usesChronometer)
+        assertEquals(90_000L, ovenOvertimeSummary.elapsedMs)
 
         // Cold proof uses chronometer mode with totalMs = 0L and startTimestampMs = fridgeStartTimestamp
         val fridgeStart = t0 - 2 * 3_600_000L
@@ -369,16 +393,20 @@ class AcceptanceR1R2R3Test {
         val ovenClosed = resolveAlarmTarget(21, state600)!!
         val ovenOpen = resolveAlarmTarget(22, state600)!!
         val ovenUpside = resolveAlarmTarget(23, state600)!!
+        val ovenOvertime = resolveAlarmTarget(24, state600)!!
 
         assertFalse(bulk1.stopsTimerOnTrigger)
         assertTrue(bulk8.stopsTimerOnTrigger)
         assertTrue(shape1.stopsTimerOnTrigger)
-        assertTrue(ovenClosed.stopsTimerOnTrigger)
+        // Closed and Open auto-advance continuously without stopping the oven timer
+        assertFalse(ovenClosed.stopsTimerOnTrigger)
         assertFalse(ovenClosed.isFinalInStage)
-        assertTrue(ovenOpen.stopsTimerOnTrigger)
+        assertFalse(ovenOpen.stopsTimerOnTrigger)
         assertFalse(ovenOpen.isFinalInStage)
         assertTrue(ovenUpside.stopsTimerOnTrigger)
         assertTrue(ovenUpside.isFinalInStage)
+        assertTrue(ovenOvertime.stopsTimerOnTrigger)
+        assertTrue(ovenOvertime.isOvenSafetyAlarm)
 
         val stBulk = state600.copy(bakeStage = BakeStage.BULK_FERMENTATION)
         val stShape1 = state600.copy(bakeStage = BakeStage.FIRST_SHAPING)
@@ -398,9 +426,11 @@ class AcceptanceR1R2R3Test {
             assertFalse(isTargetValidForState(t, stFridge))
         }
 
+        // All oven phase targets + overtime safety target are valid throughout continuous BAKING
+        assertTrue(isTargetValidForState(ovenClosed, stOvenOpen))
         assertTrue(isTargetValidForState(ovenOpen, stOvenOpen))
-        assertFalse(isTargetValidForState(ovenClosed, stOvenOpen))
-        assertFalse(isTargetValidForState(ovenUpside, stOvenOpen))
+        assertTrue(isTargetValidForState(ovenUpside, stOvenOpen))
+        assertTrue(isTargetValidForState(ovenOvertime, stOvenOpen))
 
         // Bilingual non-empty titles & subtitles for every target
         val now = 1_700_000_000_000L
@@ -472,8 +502,8 @@ class AcceptanceR1R2R3Test {
         assertEquals(8, mapped.feedReminderHour)
         assertEquals(30, mapped.feedReminderMinute)
         assertTrue(mapped.isScalingLocked())
-        // 600g / 2 loaves -> 300g per loaf -> 0.6x loafWeightRatio -> upside down 8m @ 230C
-        assertEquals(8 * 60_000L, activeStageDurationMs(mapped))
+        // 600g / 2 loaves -> 300g per loaf -> 0.6x loafWeightRatio -> continuous oven 17m + 16m + 8m = 41m
+        assertEquals(41 * 60_000L, activeStageDurationMs(mapped))
         assertEquals(54_120_000L, mapped.totalBakePrepMs(now))
         assertNotEquals(NotificationHelper.ONGOING_BAKE_CHANNEL_ID, NotificationHelper.FEED_REMINDER_CHANNEL_ID)
     }

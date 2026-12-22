@@ -84,7 +84,38 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun checkForegroundTriggers(now: Long) {
         val current = state.value
-        if (current.status != TimerStatus.RUNNING || current.startTimestamp == null) return
+        val startTs = current.startTimestamp ?: return
+
+        // Safety overtime alarm check after oven baking completes while bread is still unconfirmed
+        if (current.bakeStage == BakeStage.BAKING && current.status == TimerStatus.FINISHED) {
+            val timings = current.currentTimings()
+            val overtimeId = BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+            val overtimeTriggerAt = startTs + timings.totalBakingDurationMs + BakeAlarmTarget.OVEN_OVERTIME_DELAY_MS
+            if (now >= overtimeTriggerAt &&
+                BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in current.checkedIds &&
+                overtimeId !in current.checkedIds &&
+                overtimeId !in current.triggeredIds
+            ) {
+                val updated = dataStore.updateState { s ->
+                    if (s.bakeStage != BakeStage.BAKING ||
+                        BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN in s.checkedIds ||
+                        overtimeId in s.triggeredIds
+                    ) {
+                        return@updateState s
+                    }
+                    s.copy(
+                        triggeredIds = s.triggeredIds + overtimeId,
+                        activeAlertId = overtimeId
+                    )
+                }
+                val target = resolveAlarmTarget(overtimeId, updated) ?: return
+                fireAlarmForTarget(target, overtimeTriggerAt, updated)
+                syncOngoingBakeNotification(updated, now)
+            }
+            return
+        }
+
+        if (current.status != TimerStatus.RUNNING) return
 
         when (current.bakeStage) {
             BakeStage.BULK_FERMENTATION -> {
@@ -134,20 +165,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
-            BakeStage.FIRST_SHAPING, BakeStage.BAKING -> {
+            BakeStage.FIRST_SHAPING -> {
                 val stageDurationMs = activeStageDurationMs(current)
                 val elapsed = current.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
 
-                val targetId = if (current.bakeStage == BakeStage.FIRST_SHAPING) {
-                    BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
-                } else {
-                    BakeAlarmTarget.phaseTargetId(current.ovenPhase)
-                }
+                val targetId = BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
                 if (targetId in current.triggeredIds) return
 
                 val updated = dataStore.updateState { s ->
-                    if (s.status != TimerStatus.RUNNING || s.bakeStage != current.bakeStage) {
+                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.FIRST_SHAPING) {
                         return@updateState s
                     }
                     val nextAlertId = if (targetId !in s.checkedIds) targetId else s.activeAlertId
@@ -162,6 +189,57 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 if (targetId !in current.checkedIds) {
                     val target = resolveAlarmTarget(targetId, updated) ?: return
                     val scheduledAt = (updated.startTimestamp ?: now) + stageDurationMs
+                    fireAlarmForTarget(target, scheduledAt, updated)
+                }
+                syncOngoingBakeNotification(updated, now)
+            }
+
+            BakeStage.BAKING -> {
+                val timings = current.currentTimings()
+                val stageDurationMs = timings.totalBakingDurationMs
+                val elapsed = current.currentStageElapsedMs(now)
+                val newlyDuePhases = OvenPhase.entries.filter { phase ->
+                    val targetId = BakeAlarmTarget.phaseTargetId(phase)
+                    elapsed >= timings.ovenPhaseEndOffsetMs(phase) && targetId !in current.triggeredIds
+                }
+
+                if (newlyDuePhases.isEmpty() && elapsed < stageDurationMs) return
+
+                val latestPhase = newlyDuePhases.lastOrNull()
+                val latestTargetId = latestPhase?.let { BakeAlarmTarget.phaseTargetId(it) }
+                val livePhase = timings.ovenPhaseAtElapsedMs(elapsed)
+
+                val updated = dataStore.updateState { s ->
+                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.BAKING) {
+                        return@updateState s
+                    }
+                    val newTriggered = s.triggeredIds + newlyDuePhases.map { BakeAlarmTarget.phaseTargetId(it) }
+                    val nextAlertId = if (latestTargetId != null && latestTargetId !in s.checkedIds) {
+                        latestTargetId
+                    } else {
+                        s.activeAlertId
+                    }
+                    if (elapsed >= stageDurationMs) {
+                        s.copy(
+                            ovenPhase = OvenPhase.UPSIDE_DOWN,
+                            status = TimerStatus.FINISHED,
+                            pausedElapsedMs = stageDurationMs,
+                            triggeredIds = newTriggered,
+                            activeAlertId = nextAlertId
+                        )
+                    } else {
+                        // Automatically advance ovenPhase while staying RUNNING
+                        s.copy(
+                            ovenPhase = livePhase,
+                            triggeredIds = newTriggered,
+                            activeAlertId = nextAlertId
+                        )
+                    }
+                }
+
+                if (latestPhase != null && latestTargetId != null && latestTargetId !in current.checkedIds) {
+                    val target = resolveAlarmTarget(latestTargetId, updated) ?: return
+                    val scheduledAt = (updated.startTimestamp ?: now) + timings.ovenPhaseEndOffsetMs(latestPhase)
                     fireAlarmForTarget(target, scheduledAt, updated)
                 }
                 syncOngoingBakeNotification(updated, now)
@@ -515,19 +593,19 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun finishBake() {
         val current = state.value
-        if (current.bakeStage != BakeStage.BAKING || current.ovenPhase != OvenPhase.UPSIDE_DOWN) return
+        if (current.bakeStage != BakeStage.BAKING) return
         val now = System.currentTimeMillis()
         alarmScheduler.cancelBakeAlarms()
         AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.BAKING || s.ovenPhase != OvenPhase.UPSIDE_DOWN) {
+                if (s.bakeStage != BakeStage.BAKING) {
                     return@updateState s
                 }
-                val phaseElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
+                val bakeElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
                 s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + phaseElapsed,
+                    accumulatedPrepMs = s.accumulatedPrepMs + bakeElapsed,
                     bakeStage = BakeStage.COMPLETED,
                     status = TimerStatus.FINISHED,
                     startTimestamp = null,
@@ -569,6 +647,11 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val tr = Strings.forLang(current.lang)
 
         AlarmPlaybackService.stop(app)
+        if (alertId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
+            alertId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+        ) {
+            alarmScheduler.cancelOvenOvertimeAlarm()
+        }
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
                 s.copy(
@@ -600,6 +683,12 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             if (updated.muted) {
                 AlarmPlaybackService.stop(app)
             }
+        }
+    }
+
+    fun unmuteSound() {
+        viewModelScope.launch {
+            dataStore.updateState { s -> s.copy(muted = false) }
         }
     }
 

@@ -7,6 +7,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScalingCalculator
@@ -153,8 +154,9 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
         }
 
         BakeStage.BAKING -> {
-            val totalMs = state.currentStageDurationMs()
-            if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
+            val tm = ScalingCalculator.timings(state.flourGrams, state.loafCount)
+            val totalMs = tm.totalBakingDurationMs
+            if (state.status == TimerStatus.IDLE) {
                 return OngoingBakeSummary(
                     isActive = false,
                     isRunning = false,
@@ -167,11 +169,41 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
                     startTimestampMs = 0L
                 )
             }
+            if (state.status == TimerStatus.FINISHED) {
+                val startTs = state.startTimestamp
+                val unconfirmed = BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds
+                return if (startTs != null && unconfirmed) {
+                    val finishedAtMs = startTs + totalMs
+                    OngoingBakeSummary(
+                        isActive = true,
+                        isRunning = true,
+                        title = tr.ongoingTitle,
+                        subtitle = tr.ongoingOvenOvertimeSubtitle,
+                        elapsedMs = state.ovenOvertimeMs(nowMs),
+                        totalMs = 0L,
+                        usesChronometer = true,
+                        lang = state.lang,
+                        startTimestampMs = finishedAtMs
+                    )
+                } else {
+                    OngoingBakeSummary(
+                        isActive = false,
+                        isRunning = false,
+                        title = "",
+                        subtitle = "",
+                        elapsedMs = 0L,
+                        totalMs = totalMs,
+                        usesChronometer = false,
+                        lang = state.lang,
+                        startTimestampMs = 0L
+                    )
+                }
+            }
             val isRunning = state.status == TimerStatus.RUNNING
             val elapsed = state.currentStageElapsedMs(nowMs)
             val baseStartTs = state.effectiveStartTimestamp(nowMs)
-            val tm = ScalingCalculator.timings(state.flourGrams, state.loafCount)
-            val phaseLabel = when (state.ovenPhase) {
+            val livePhase = state.currentOvenPhase(nowMs)
+            val phaseLabel = when (livePhase) {
                 OvenPhase.CLOSED -> tr.ovenPhaseClosedLabel
                 OvenPhase.OPEN -> tr.ovenPhaseOpenLabel
                 OvenPhase.UPSIDE_DOWN -> tr.ovenPhaseUpsideDownLabel
@@ -181,8 +213,8 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
             } else {
                 tr.ongoingOvenPhaseSubtitle(
                     phaseLabel,
-                    tm.ovenTempC(state.ovenPhase),
-                    TimeFormatting.formatClock(baseStartTs + totalMs)
+                    tm.ovenTempC(livePhase),
+                    TimeFormatting.formatClock(baseStartTs + tm.ovenPhaseEndOffsetMs(livePhase))
                 )
             }
             return OngoingBakeSummary(

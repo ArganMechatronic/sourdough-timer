@@ -185,7 +185,17 @@ data class AppStrings(
     val timelineViewingBanner: (String) -> String,
     val timelineReturnActiveBtn: String,
     val previewStageTag: String,
-    val previewCompletedTag: String
+    val previewCompletedTag: String,
+    // Oven auto-advance & safety nets
+    val ovenAutoChainNote: String,
+    val ovenMutedWarning: String,
+    val unmuteBtn: String,
+    val ovenOvertimeBannerTitle: String,
+    val ovenOvertimeBannerSub: (Int) -> String,
+    val ovenTakeOutBtn: String,
+    val alertOvenOvertimeTitle: String,
+    val alertOvenOvertimeSub: (Int, String) -> String,
+    val ongoingOvenOvertimeSubtitle: String
 ) {
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -392,7 +402,16 @@ object Strings {
         timelineViewingBanner = { activeLabel -> "Étape active : $activeLabel" },
         timelineReturnActiveBtn = "Revenir",
         previewStageTag = "Aperçu",
-        previewCompletedTag = "Terminée"
+        previewCompletedTag = "Terminée",
+        ovenAutoChainNote = "Les 3 phases s'enchaînent automatiquement — aucune action requise pour lancer la suite.",
+        ovenMutedWarning = "Le son est coupé : réactive-le pour entendre les alarmes du four.",
+        unmuteBtn = "Activer le son",
+        ovenOvertimeBannerTitle = "Pain encore dans le four !",
+        ovenOvertimeBannerSub = { min -> "Rappel de sécurité automatique après +$min min si non confirmé." },
+        ovenTakeOutBtn = "Pain sorti du four — Terminer",
+        alertOvenOvertimeTitle = "Pain encore au four !",
+        alertOvenOvertimeSub = { min, clock -> "Sécurité : +$min min dépassées à $clock — sors le pain !" },
+        ongoingOvenOvertimeSubtitle = "Cuisson terminée — sors le pain du four !"
     )
 
     private val en = AppStrings(
@@ -592,7 +611,16 @@ object Strings {
         timelineViewingBanner = { activeLabel -> "Active step: $activeLabel" },
         timelineReturnActiveBtn = "Return",
         previewStageTag = "Preview",
-        previewCompletedTag = "Completed"
+        previewCompletedTag = "Completed",
+        ovenAutoChainNote = "All 3 phases auto-advance continuously — no tap needed to start the next timer.",
+        ovenMutedWarning = "Alarm sound is muted — unmute so you don't miss oven alerts.",
+        unmuteBtn = "Unmute",
+        ovenOvertimeBannerTitle = "Bread still in the oven!",
+        ovenOvertimeBannerSub = { min -> "Automatic safety reminder fires at +$min min until confirmed." },
+        ovenTakeOutBtn = "Bread is out — Finish Bake",
+        alertOvenOvertimeTitle = "Bread still in the oven!",
+        alertOvenOvertimeSub = { min, clock -> "Safety check: +$min min overtime at $clock — take it out!" },
+        ongoingOvenOvertimeSubtitle = "Baking finished — take bread out of the oven!"
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

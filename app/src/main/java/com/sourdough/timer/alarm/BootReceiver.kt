@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.TimerStatus
@@ -93,22 +94,39 @@ class BootReceiver : BroadcastReceiver() {
                         }
 
                         BakeStage.BAKING -> {
-                            val stageDurationMs = activeStageDurationMs(current)
+                            val timings = ScalingCalculator.timings(current.flourGrams, current.loafCount)
+                            val stageDurationMs = timings.totalBakingDurationMs
                             val elapsedMs = current.currentStageElapsedMs(nowMs)
-                            val targetId = BakeAlarmTarget.phaseTargetId(current.ovenPhase)
-                            val updated = if (elapsedMs >= stageDurationMs) {
-                                dataStore.updateState { state ->
+                            val passedPhaseIds = OvenPhase.entries
+                                .filter { elapsedMs >= timings.ovenPhaseEndOffsetMs(it) }
+                                .map { BakeAlarmTarget.phaseTargetId(it) }
+                                .toSet()
+                            val livePhase = timings.ovenPhaseAtElapsedMs(elapsedMs)
+                            val updated = dataStore.updateState { state ->
+                                val mergedTriggered = state.triggeredIds + passedPhaseIds
+                                if (elapsedMs >= stageDurationMs) {
                                     state.copy(
+                                        ovenPhase = OvenPhase.UPSIDE_DOWN,
                                         status = TimerStatus.FINISHED,
                                         pausedElapsedMs = stageDurationMs,
-                                        triggeredIds = state.triggeredIds + targetId,
-                                        activeAlertId = if (targetId !in state.checkedIds) targetId else state.activeAlertId
+                                        triggeredIds = mergedTriggered,
+                                        activeAlertId = if (BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds) {
+                                            BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN
+                                        } else {
+                                            state.activeAlertId
+                                        }
+                                    )
+                                } else {
+                                    state.copy(
+                                        ovenPhase = livePhase,
+                                        triggeredIds = mergedTriggered
                                     )
                                 }
-                            } else {
-                                current
                             }
-                            if (updated.status == TimerStatus.RUNNING) {
+                            if (updated.status == TimerStatus.RUNNING ||
+                                (updated.status == TimerStatus.FINISHED &&
+                                    BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in updated.checkedIds)
+                            ) {
                                 scheduler.scheduleAlarmsForState(updated, nowMs)
                             }
                             updated

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flag
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -86,8 +88,8 @@ fun TimerScreen(
     onProceedToSecondShaping: () -> Unit,
     onPutInFridge: () -> Unit,
     onStartBaking: () -> Unit,
-    onStartNextOvenPhase: () -> Unit,
     onFinishBake: () -> Unit,
+    onUnmuteSound: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var viewedStage by remember { mutableStateOf(state.bakeStage) }
@@ -231,17 +233,17 @@ fun TimerScreen(
                 BakeStage.BAKING -> {
                     OvenBakingCard(
                         state = state,
+                        nowMs = nowMs,
                         strings = strings,
                         timings = timings,
                         loafCount = ingredients.loafCount,
                         singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
                         elapsedMs = elapsedMs,
-                        remainingMs = remainingTotalMs,
                         baseStartTs = baseStartTs,
                         progressFraction = progressFraction,
                         onStartPause = onStartPause,
-                        onStartNextOvenPhase = onStartNextOvenPhase,
                         onFinishBake = onFinishBake,
+                        onUnmuteSound = onUnmuteSound,
                         onResetClick = onResetClick
                     )
                 }
@@ -1724,31 +1726,28 @@ private fun ColdProofChronometerCard(
 @Composable
 private fun OvenBakingCard(
     state: SourdoughState,
+    nowMs: Long,
     strings: AppStrings,
     timings: ScaledTimings,
     loafCount: Int,
     singleLoafGrams: Int,
     elapsedMs: Long,
-    remainingMs: Long,
     baseStartTs: Long,
     progressFraction: Float,
     onStartPause: () -> Unit,
-    onStartNextOvenPhase: () -> Unit,
     onFinishBake: () -> Unit,
+    onUnmuteSound: () -> Unit,
     onResetClick: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
-    val phase = state.ovenPhase
+    val phase = state.currentOvenPhase(nowMs)
     val phaseMin = timings.ovenDurationMinutes(phase)
     val phaseTemp = timings.ovenTempC(phase)
-    val phaseDurationMs = timings.ovenDurationMs(phase)
-
-    val remainingAfterCurrentPhaseMs = when (phase) {
-        OvenPhase.CLOSED -> (timings.openOvenMinutes + timings.upsideDownMinutes) * 60_000L
-        OvenPhase.OPEN -> timings.upsideDownMinutes * 60_000L
-        OvenPhase.UPSIDE_DOWN -> 0L
-    }
-    val totalRemainingBakeMs = remainingMs + remainingAfterCurrentPhaseMs
+    val phaseEndOffsetMs = timings.ovenPhaseEndOffsetMs(phase)
+    val phaseRemainingMs = (phaseEndOffsetMs - elapsedMs).coerceAtLeast(0L)
+    val totalRemainingBakeMs = (timings.totalBakingDurationMs - elapsedMs).coerceAtLeast(0L)
+    val overtimeMs = state.ovenOvertimeMs(nowMs)
+    val isFinished = state.status == TimerStatus.FINISHED
 
     val phaseTitle = when (phase) {
         OvenPhase.CLOSED -> strings.ovenPhaseClosedLabel
@@ -1765,11 +1764,11 @@ private fun OvenBakingCard(
         TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
         TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusRunning)
         TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
-        TimerStatus.FINISHED -> Triple(colors.successSoft, colors.success, strings.statusFinished)
+        TimerStatus.FINISHED -> Triple(colors.alertSoft, colors.alert, strings.ovenOvertimeBannerTitle)
     }
 
     val (primaryBtnColor, primaryBtnTextColor) = when (state.status) {
-        TimerStatus.PAUSED, TimerStatus.FINISHED -> colors.success to colors.onSuccess
+        TimerStatus.PAUSED -> colors.success to colors.onSuccess
         else -> colors.accent to colors.onAccent
     }
     val primaryBtnLabel = when (state.status) {
@@ -1787,7 +1786,7 @@ private fun OvenBakingCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.border),
+        border = BorderStroke(1.dp, if (isFinished) colors.alertBorder else colors.border),
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1804,6 +1803,48 @@ private fun OvenBakingCard(
                 color = colors.text
             )
 
+            // Safety warning if sound is muted during oven stage
+            if (state.muted) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.alertSoft,
+                    border = BorderStroke(1.dp, colors.alertBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = null,
+                            tint = colors.alert,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = strings.ovenMutedWarning,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.text,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onUnmuteSound,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = strings.unmuteBtn,
+                                color = colors.alert,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1815,8 +1856,8 @@ private fun OvenBakingCard(
                 )
                 val currentIdx = phases.indexOfFirst { it.first == phase }
                 phases.forEachIndexed { idx, (p, label, minTxt) ->
-                    val isDone = idx < currentIdx
-                    val isCurrent = idx == currentIdx
+                    val isDone = idx < currentIdx || isFinished
+                    val isCurrent = idx == currentIdx && !isFinished
                     val bg = when {
                         isDone -> colors.successSoft
                         isCurrent -> colors.accentSoft
@@ -1847,7 +1888,8 @@ private fun OvenBakingCard(
                                 color = fg,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "$minTxt • ${timings.ovenTempC(p)}°C",
@@ -1873,7 +1915,11 @@ private fun OvenBakingCard(
                             .background(pillFg)
                     )
                     Text(
-                        text = "$phaseTitle • ${phaseTemp}°C • ${statusText.uppercase()}",
+                        text = if (isFinished) {
+                            statusText.uppercase()
+                        } else {
+                            "$phaseTitle • ${phaseTemp}°C • ${statusText.uppercase()}"
+                        },
                         color = pillFg,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -1881,28 +1927,48 @@ private fun OvenBakingCard(
             }
 
             Text(
-                text = if (state.status == TimerStatus.FINISHED) {
-                    if (phase.nextPhase() != null) {
-                        strings.ovenPhaseCompleteSub
-                    } else {
-                        strings.ovenAllPhasesCompleteSub
-                    }
-                } else {
-                    phaseDesc
-                },
+                text = if (isFinished) strings.ovenAllPhasesCompleteSub else phaseDesc,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted
+                color = colors.textMuted,
+                textAlign = TextAlign.Center
             )
 
             Text(
-                text = if (state.status == TimerStatus.FINISHED) {
-                    "00:00"
+                text = if (isFinished) {
+                    "+${TimeFormatting.formatMMSS(overtimeMs)}"
                 } else {
-                    TimeFormatting.formatMMSS(remainingMs)
+                    TimeFormatting.formatMMSS(phaseRemainingMs)
                 },
                 style = MaterialTheme.typography.displayLarge,
-                color = colors.text
+                color = if (isFinished) colors.alert else colors.text
             )
+
+            if (isFinished) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.alertSoft,
+                    border = BorderStroke(1.dp, colors.alertBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = colors.alert,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = strings.ovenOvertimeBannerSub(BakeAlarmTarget.OVEN_OVERTIME_MINUTES),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.text
+                        )
+                    }
+                }
+            }
 
             Box(
                 modifier = Modifier
@@ -1914,10 +1980,10 @@ private fun OvenBakingCard(
             ) {
                 val fillModifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(progressFraction)
+                    .fillMaxWidth(if (isFinished) 1f else progressFraction)
                     .clip(CircleShape)
-                if (state.status == TimerStatus.FINISHED) {
-                    Box(modifier = fillModifier.background(colors.success))
+                if (isFinished) {
+                    Box(modifier = fillModifier.background(colors.alert))
                 } else {
                     Box(
                         modifier = fillModifier.background(
@@ -1939,102 +2005,82 @@ private fun OvenBakingCard(
                     color = colors.textMuted
                 )
                 Text(
-                    text = strings.remainingGenericLabel("${phaseMin}m"),
+                    text = "${strings.remainingGenericLabel("${timings.totalBakingMinutes}m")} ${TimeFormatting.formatMMSS(totalRemainingBakeMs)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.textMuted
                 )
             }
 
-            if (state.status == TimerStatus.FINISHED) {
-                if (phase.nextPhase() != null) {
-                    Button(
-                        onClick = onStartNextOvenPhase,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.success,
-                            contentColor = colors.onSuccess
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.startNextPhaseBtn,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = onFinishBake,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.success,
-                            contentColor = colors.onSuccess
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.finishBakeBtn,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            if (isFinished) {
                 Button(
-                    onClick = onStartPause,
+                    onClick = onFinishBake,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = primaryBtnColor,
-                        contentColor = primaryBtnTextColor
+                        containerColor = colors.success,
+                        contentColor = colors.onSuccess
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
+                        .fillMaxWidth()
+                        .height(54.dp)
                 ) {
-                    Icon(primaryBtnIcon, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = primaryBtnLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.ovenTakeOutBtn,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onStartPause,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryBtnColor,
+                            contentColor = primaryBtnTextColor
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Icon(primaryBtnIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = primaryBtnLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onResetClick,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.surfaceWarm,
+                            contentColor = colors.text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = strings.btnReset, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = onResetClick,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surfaceWarm,
-                        contentColor = colors.text
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier.height(52.dp)
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = strings.btnReset, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Text(
+                    text = strings.ovenAutoChainNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center
+                )
             }
 
             if (loafCount > 1) {
@@ -2058,8 +2104,8 @@ private fun OvenBakingCard(
             ExpectedFinishCallout(
                 label = strings.expectedFinishOvenLabel,
                 subtitle = strings.expectedFinishOvenSub(TimeFormatting.formatMMSS(totalRemainingBakeMs)),
-                valueText = TimeFormatting.formatClock(baseStartTs + phaseDurationMs),
-                isCompleted = state.status == TimerStatus.FINISHED
+                valueText = TimeFormatting.formatClock(baseStartTs + timings.totalBakingDurationMs),
+                isCompleted = isFinished
             )
         }
     }

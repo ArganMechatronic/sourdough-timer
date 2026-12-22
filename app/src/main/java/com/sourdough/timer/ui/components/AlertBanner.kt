@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.ScaledTimings
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.ui.theme.SourdoughTheme
 
@@ -48,6 +49,7 @@ import com.sourdough.timer.ui.theme.SourdoughTheme
 fun ActiveAlertBanner(
     activeTarget: BakeAlarmTarget?,
     baseStartTs: Long,
+    timings: ScaledTimings,
     lang: AppLanguage,
     strings: AppStrings,
     onAcknowledge: () -> Unit,
@@ -77,7 +79,9 @@ fun ActiveAlertBanner(
             val targetOffsetMs = when (activeTarget) {
                 is BakeAlarmTarget.BulkStepTarget -> activeTarget.step.offsetMs
                 is BakeAlarmTarget.FirstShapingTarget -> activeTarget.durationMinutes * 60_000L
-                is BakeAlarmTarget.OvenPhaseTarget -> activeTarget.durationMinutes * 60_000L
+                is BakeAlarmTarget.OvenPhaseTarget -> timings.ovenPhaseEndOffsetMs(activeTarget.phase)
+                is BakeAlarmTarget.OvenOvertimeTarget ->
+                    timings.totalBakingDurationMs + activeTarget.overtimeMinutes * 60_000L
             }
             val subtitle = activeTarget.alertSubtitle(baseStartTs + targetOffsetMs, lang, strings)
 

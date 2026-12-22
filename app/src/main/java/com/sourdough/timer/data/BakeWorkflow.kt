@@ -50,11 +50,19 @@ sealed class BakeAlarmTarget(
     val requestCode: Int,
     val isFinalInStage: Boolean
 ) {
+    /**
+     * Only final stage milestones stop the running timer.
+     * Oven phases CLOSED and OPEN automatically flow into the next phase so the bread
+     * is never left inside a hot oven without a running timer.
+     */
     val stopsTimerOnTrigger: Boolean
-        get() = isFinalInStage || this is OvenPhaseTarget
+        get() = isFinalInStage
 
     val playsFinalChime: Boolean
-        get() = stopsTimerOnTrigger
+        get() = isFinalInStage || this is OvenPhaseTarget
+
+    val isOvenSafetyAlarm: Boolean
+        get() = this is OvenPhaseTarget || this is OvenOvertimeTarget
 
     data class BulkStepTarget(val step: FermentationStep) : BakeAlarmTarget(
         id = step.id,
@@ -78,10 +86,19 @@ sealed class BakeAlarmTarget(
         isFinalInStage = (phase == OvenPhase.UPSIDE_DOWN)
     )
 
+    data class OvenOvertimeTarget(
+        val overtimeMinutes: Int = OVEN_OVERTIME_MINUTES
+    ) : BakeAlarmTarget(
+        id = TARGET_ID_OVEN_OVERTIME,
+        requestCode = REQUEST_CODE_BASE + TARGET_ID_OVEN_OVERTIME,
+        isFinalInStage = true
+    )
+
     fun offsetLabel(): String = when (this) {
         is BulkStepTarget -> step.offsetLabel
         is FirstShapingTarget -> "+${durationMinutes}m"
         is OvenPhaseTarget -> "${durationMinutes}m • ${tempC}°C"
+        is OvenOvertimeTarget -> "+${overtimeMinutes}m"
     }
 
     fun alertTitle(lang: AppLanguage, strings: AppStrings = Strings.forLang(lang)): String = when (this) {
@@ -96,6 +113,7 @@ sealed class BakeAlarmTarget(
             OvenPhase.OPEN -> strings.alertOvenOpenTitle
             OvenPhase.UPSIDE_DOWN -> strings.alertOvenUpsideDownTitle
         }
+        is OvenOvertimeTarget -> strings.alertOvenOvertimeTitle
     }
 
     fun alertSubtitle(
@@ -108,6 +126,7 @@ sealed class BakeAlarmTarget(
             is BulkStepTarget -> strings.alertSub(step.offsetLabel, clock)
             is FirstShapingTarget -> strings.alertFirstShapingSub(durationMinutes, clock)
             is OvenPhaseTarget -> strings.alertOvenPhaseSub(durationMinutes, tempC, clock)
+            is OvenOvertimeTarget -> strings.alertOvenOvertimeSub(overtimeMinutes, clock)
         }
     }
 
@@ -117,12 +136,16 @@ sealed class BakeAlarmTarget(
         const val TARGET_ID_OVEN_CLOSED = 21
         const val TARGET_ID_OVEN_OPEN = 22
         const val TARGET_ID_OVEN_UPSIDE_DOWN = 23
+        const val TARGET_ID_OVEN_OVERTIME = 24
+        const val OVEN_OVERTIME_MINUTES = 3
+        const val OVEN_OVERTIME_DELAY_MS = OVEN_OVERTIME_MINUTES * 60_000L
 
         val ALL_ALARM_TARGET_IDS: List<Int> = (1..8) + listOf(
             TARGET_ID_FIRST_SHAPING,
             TARGET_ID_OVEN_CLOSED,
             TARGET_ID_OVEN_OPEN,
-            TARGET_ID_OVEN_UPSIDE_DOWN
+            TARGET_ID_OVEN_UPSIDE_DOWN,
+            TARGET_ID_OVEN_OVERTIME
         )
 
         fun phaseTargetId(phase: OvenPhase): Int = when (phase) {
@@ -162,6 +185,8 @@ fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? {
                 durationMinutes = timings.upsideDownMinutes,
                 tempC = timings.upsideDownTempC
             )
+        BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME ->
+            BakeAlarmTarget.OvenOvertimeTarget()
         else -> null
     }
 }
@@ -169,8 +194,8 @@ fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? {
 fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boolean = when (target) {
     is BakeAlarmTarget.BulkStepTarget -> state.bakeStage == BakeStage.BULK_FERMENTATION
     is BakeAlarmTarget.FirstShapingTarget -> state.bakeStage == BakeStage.FIRST_SHAPING
-    is BakeAlarmTarget.OvenPhaseTarget ->
-        state.bakeStage == BakeStage.BAKING && state.ovenPhase == target.phase
+    is BakeAlarmTarget.OvenPhaseTarget -> state.bakeStage == BakeStage.BAKING
+    is BakeAlarmTarget.OvenOvertimeTarget -> state.bakeStage == BakeStage.BAKING
 }
 
 fun activeStageDurationMs(state: SourdoughState): Long {
@@ -178,7 +203,7 @@ fun activeStageDurationMs(state: SourdoughState): Long {
     return when (state.bakeStage) {
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
-        BakeStage.BAKING -> timings.ovenDurationMs(state.ovenPhase)
+        BakeStage.BAKING -> timings.totalBakingDurationMs
         BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
     }
 }

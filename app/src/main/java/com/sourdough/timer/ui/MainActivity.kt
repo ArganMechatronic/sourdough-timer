@@ -179,6 +179,7 @@ private fun SourdoughAppRoot(
                 ActiveAlertBanner(
                     activeTarget = activeTarget,
                     baseStartTs = state.effectiveStartTimestamp(nowMs),
+                    timings = state.currentTimings(),
                     lang = state.lang,
                     strings = strings,
                     onAcknowledge = viewModel::acknowledgeActiveAlert,
@@ -214,8 +215,8 @@ private fun SourdoughAppRoot(
                     onProceedToSecondShaping = viewModel::proceedToSecondShaping,
                     onPutInFridge = viewModel::putInFridgeStartChronometer,
                     onStartBaking = viewModel::startBaking,
-                    onStartNextOvenPhase = viewModel::startNextOvenPhase,
-                    onFinishBake = viewModel::finishBake
+                    onFinishBake = viewModel::finishBake,
+                    onUnmuteSound = viewModel::unmuteSound
                 )
             }
         }

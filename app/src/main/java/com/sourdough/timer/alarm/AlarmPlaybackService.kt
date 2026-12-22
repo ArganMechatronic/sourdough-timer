@@ -111,6 +111,11 @@ class AlarmPlaybackService : Service() {
             startVibration()
             mainHandler.removeCallbacks(autoStopRunnable)
             mainHandler.postDelayed(autoStopRunnable, AUTO_SILENCE_MS)
+        } else if (target.isOvenSafetyAlarm) {
+            // Even when sound is muted, keep physical vibration active for oven safety alerts.
+            startVibration()
+            mainHandler.removeCallbacks(autoStopRunnable)
+            mainHandler.postDelayed(autoStopRunnable, AUTO_SILENCE_MS)
         }
 
         return START_NOT_STICKY

@@ -267,21 +267,30 @@ class ScalingAndWorkflowTest {
         val closedTarget = resolveAlarmTarget(21, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
         val openTarget = resolveAlarmTarget(22, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
         val upsideTarget = resolveAlarmTarget(23, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
+        val overtimeTarget = resolveAlarmTarget(24, bakingClosedState) as? BakeAlarmTarget.OvenOvertimeTarget
         assertNotNull(closedTarget)
         assertNotNull(openTarget)
         assertNotNull(upsideTarget)
+        assertNotNull(overtimeTarget)
         assertEquals(9021, closedTarget!!.requestCode)
         assertEquals(22, closedTarget.durationMinutes)
         assertEquals(260, closedTarget.tempC)
         assertFalse(closedTarget.isFinalInStage)
-        assertTrue(closedTarget.stopsTimerOnTrigger)
+        // Closed and Open auto-advance continuously into the next oven phase
+        assertFalse(closedTarget.stopsTimerOnTrigger)
         assertTrue(isTargetValidForState(closedTarget, bakingClosedState))
-        assertFalse(isTargetValidForState(openTarget!!, bakingClosedState))
+        assertTrue(isTargetValidForState(openTarget!!, bakingClosedState))
         assertEquals(9022, openTarget.requestCode)
+        assertFalse(openTarget.stopsTimerOnTrigger)
         assertEquals(9023, upsideTarget!!.requestCode)
         assertTrue(upsideTarget.isFinalInStage)
+        assertTrue(upsideTarget.stopsTimerOnTrigger)
+        assertEquals(9024, overtimeTarget!!.requestCode)
+        assertTrue(overtimeTarget.isOvenSafetyAlarm)
+        assertTrue(isTargetValidForState(overtimeTarget, bakingClosedState))
 
-        assertEquals(22 * 60_000L, activeStageDurationMs(bakingClosedState))
+        // Continuous total baking duration at 600g/1 loaf: 22m + 22m + 11m = 55m
+        assertEquals(55 * 60_000L, activeStageDurationMs(bakingClosedState))
         assertEquals(0L, activeStageDurationMs(state600.copy(bakeStage = BakeStage.COLD_PROOF)))
         assertNull(resolveAlarmTarget(99, state600))
     }
@@ -294,5 +303,37 @@ class ScalingAndWorkflowTest {
         for (phase in OvenPhase.entries) {
             assertEquals(phase, OvenPhase.fromCode(phase.code))
         }
+    }
+
+    @Test
+    fun ovenBakingAutoAdvancesContinuouslyAndTracksOvertime() {
+        val start = 1_700_000_000_000L
+        val timings = ScalingCalculator.timings(500, 1)
+        assertEquals(50 * 60_000L, timings.totalBakingDurationMs)
+        assertEquals(0L, timings.ovenPhaseStartOffsetMs(OvenPhase.CLOSED))
+        assertEquals(20 * 60_000L, timings.ovenPhaseStartOffsetMs(OvenPhase.OPEN))
+        assertEquals(40 * 60_000L, timings.ovenPhaseStartOffsetMs(OvenPhase.UPSIDE_DOWN))
+
+        val running = SourdoughState(
+            flourGrams = 500,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            ovenPhase = OvenPhase.CLOSED,
+            status = TimerStatus.RUNNING,
+            startTimestamp = start
+        )
+        assertEquals(OvenPhase.CLOSED, running.currentOvenPhase(start + 19 * 60_000L))
+        assertEquals(OvenPhase.OPEN, running.currentOvenPhase(start + 20 * 60_000L))
+        assertEquals(OvenPhase.OPEN, running.currentOvenPhase(start + 39 * 60_000L))
+        assertEquals(OvenPhase.UPSIDE_DOWN, running.currentOvenPhase(start + 40 * 60_000L))
+        assertEquals(0L, running.ovenOvertimeMs(start + 45 * 60_000L))
+
+        val finished = running.copy(
+            ovenPhase = OvenPhase.UPSIDE_DOWN,
+            status = TimerStatus.FINISHED,
+            pausedElapsedMs = timings.totalBakingDurationMs
+        )
+        assertEquals(0L, finished.ovenOvertimeMs(start + 50 * 60_000L))
+        assertEquals(3 * 60_000L, finished.ovenOvertimeMs(start + 53 * 60_000L))
     }
 }

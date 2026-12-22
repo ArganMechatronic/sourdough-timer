@@ -40,6 +40,7 @@ data class ScaledTimings(
     val bulkDurationMs: Long get() = bulkMinutes * 60_000L
     val firstShapingDurationMs: Long get() = firstShapingMinutes * 60_000L
     val totalBakingMinutes: Int get() = closedOvenMinutes + openOvenMinutes + upsideDownMinutes
+    val totalBakingDurationMs: Long get() = totalBakingMinutes * 60_000L
 
     fun ovenDurationMinutes(phase: OvenPhase): Int = when (phase) {
         OvenPhase.CLOSED -> closedOvenMinutes
@@ -48,6 +49,24 @@ data class ScaledTimings(
     }
 
     fun ovenDurationMs(phase: OvenPhase): Long = ovenDurationMinutes(phase) * 60_000L
+
+    fun ovenPhaseStartOffsetMs(phase: OvenPhase): Long = when (phase) {
+        OvenPhase.CLOSED -> 0L
+        OvenPhase.OPEN -> closedOvenMinutes * 60_000L
+        OvenPhase.UPSIDE_DOWN -> (closedOvenMinutes + openOvenMinutes) * 60_000L
+    }
+
+    fun ovenPhaseEndOffsetMs(phase: OvenPhase): Long =
+        ovenPhaseStartOffsetMs(phase) + ovenDurationMs(phase)
+
+    fun ovenPhaseAtElapsedMs(elapsedMs: Long): OvenPhase {
+        val safeElapsed = elapsedMs.coerceAtLeast(0L)
+        return when {
+            safeElapsed < ovenPhaseEndOffsetMs(OvenPhase.CLOSED) -> OvenPhase.CLOSED
+            safeElapsed < ovenPhaseEndOffsetMs(OvenPhase.OPEN) -> OvenPhase.OPEN
+            else -> OvenPhase.UPSIDE_DOWN
+        }
+    }
 
     fun ovenTempC(phase: OvenPhase): Int = when (phase) {
         OvenPhase.CLOSED -> closedOvenTempC

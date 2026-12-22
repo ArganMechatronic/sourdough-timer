@@ -3,6 +3,7 @@ package com.sourdough.timer.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.TimerStatus
@@ -36,6 +37,11 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val nowMs = System.currentTimeMillis()
                 when (action) {
                     NotificationHelper.ACTION_ACK_STEP -> {
+                        if (targetId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
+                            targetId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+                        ) {
+                            AlarmScheduler.cancelOvenOvertimeAlarm(appContext)
+                        }
                         val updated = dataStore.updateState { state ->
                             val newChecked = if (targetId > 0) state.checkedIds + targetId else state.checkedIds
                             state.copy(

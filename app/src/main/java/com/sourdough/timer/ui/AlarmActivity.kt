@@ -44,7 +44,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
+import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.NotificationHelper
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
@@ -174,6 +176,11 @@ class AlarmActivity : ComponentActivity() {
 
     private fun handleAcknowledge(app: SourdoughApp, stepId: Int) {
         AlarmPlaybackService.stop(applicationContext)
+        if (stepId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
+            stepId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+        ) {
+            AlarmScheduler.cancelOvenOvertimeAlarm(applicationContext)
+        }
         lifecycleScope.launch {
             app.dataStore.updateState { s ->
                 val newChecked = if (stepId > 0) s.checkedIds + stepId else s.checkedIds
