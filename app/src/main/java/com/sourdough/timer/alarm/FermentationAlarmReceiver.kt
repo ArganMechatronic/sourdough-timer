@@ -58,9 +58,15 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                     }
                 }
 
+                val appContext = context.applicationContext
+                NotificationHelper.updateOngoingBakeNotification(
+                    appContext,
+                    buildOngoingBakeSummary(updated, System.currentTimeMillis())
+                )
+
                 try {
                     AlarmPlaybackService.start(
-                        context = context.applicationContext,
+                        context = appContext,
                         stepId = stepId,
                         scheduledAtMs = scheduledAtMs,
                         muted = updated.muted,
@@ -68,7 +74,7 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                     )
                 } catch (_: Exception) {
                     NotificationHelper.showFallbackNotification(
-                        context = context.applicationContext,
+                        context = appContext,
                         step = step,
                         scheduledAtMs = scheduledAtMs,
                         lang = updated.lang,

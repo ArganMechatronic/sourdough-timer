@@ -32,6 +32,9 @@ class SourdoughDataStore(private val context: Context) {
         val TRIGGERED_IDS = stringSetPreferencesKey("triggered_ids")
         val ACTIVE_ALERT_ID = intPreferencesKey("active_alert_id")
         val MUTED = booleanPreferencesKey("muted")
+        val FEED_REMINDER_ENABLED = booleanPreferencesKey("feed_reminder_enabled")
+        val FEED_REMINDER_HOUR = intPreferencesKey("feed_reminder_hour")
+        val FEED_REMINDER_MINUTE = intPreferencesKey("feed_reminder_minute")
     }
 
     val stateFlow: Flow<SourdoughState> = context.sourdoughDataStore.data.map { prefs ->
@@ -68,7 +71,10 @@ class SourdoughDataStore(private val context: Context) {
                 .mapNotNull { it.toIntOrNull() }
                 .toSet(),
             activeAlertId = if (rawActiveAlert != null && rawActiveAlert > 0) rawActiveAlert else null,
-            muted = prefs[Keys.MUTED] ?: false
+            muted = prefs[Keys.MUTED] ?: false,
+            feedReminderEnabled = prefs[Keys.FEED_REMINDER_ENABLED] ?: true,
+            feedReminderHour = (prefs[Keys.FEED_REMINDER_HOUR] ?: 9).coerceIn(0, 23),
+            feedReminderMinute = (prefs[Keys.FEED_REMINDER_MINUTE] ?: 0).coerceIn(0, 59)
         )
     }
 
@@ -95,5 +101,8 @@ class SourdoughDataStore(private val context: Context) {
             prefs.remove(Keys.ACTIVE_ALERT_ID)
         }
         prefs[Keys.MUTED] = state.muted
+        prefs[Keys.FEED_REMINDER_ENABLED] = state.feedReminderEnabled
+        prefs[Keys.FEED_REMINDER_HOUR] = state.feedReminderHour.coerceIn(0, 23)
+        prefs[Keys.FEED_REMINDER_MINUTE] = state.feedReminderMinute.coerceIn(0, 59)
     }
 }

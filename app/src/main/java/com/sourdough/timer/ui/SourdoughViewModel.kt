@@ -7,6 +7,7 @@ import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
 import com.sourdough.timer.alarm.AlarmTonePlayer
 import com.sourdough.timer.alarm.NotificationHelper
+import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.FERMENTATION_STEPS
@@ -71,6 +72,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         if (current.status == TimerStatus.RUNNING) {
             alarmScheduler.scheduleAlarmsForState(current)
         }
+        if (current.feedReminderEnabled) {
+            alarmScheduler.scheduleFeedReminder(current)
+        }
+        syncOngoingBakeNotification(current)
     }
 
     fun onNotificationPermissionResult(granted: Boolean) {
@@ -134,12 +139,14 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
         }
+        syncOngoingBakeNotification(updated, now)
     }
 
     fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch {
-            dataStore.updateState { it.copy(lang = lang) }
+            val updated = dataStore.updateState { it.copy(lang = lang) }
             NotificationHelper.ensureChannels(app, lang)
+            syncOngoingBakeNotification(updated)
         }
     }
 
@@ -184,6 +191,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                     alarmScheduler.scheduleAlarmsForState(updated, now)
+                    syncOngoingBakeNotification(updated, now)
                     emitToast(tr.toastStarted)
                 }
             }
@@ -197,20 +205,22 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                     alarmScheduler.scheduleAlarmsForState(updated, now)
+                    syncOngoingBakeNotification(updated, now)
                     emitToast(tr.toastResumed)
                 }
             }
             TimerStatus.RUNNING -> {
                 viewModelScope.launch {
                     val elapsed = current.elapsedMs(now).coerceIn(0L, TOTAL_MS)
-                    dataStore.updateState { s ->
+                    val updated = dataStore.updateState { s ->
                         s.copy(
                             status = TimerStatus.PAUSED,
                             pausedElapsedMs = elapsed
                         )
                     }
-                    alarmScheduler.cancelAllAlarms()
+                    alarmScheduler.cancelBakeAlarms()
                     AlarmPlaybackService.stop(app)
+                    syncOngoingBakeNotification(updated, now)
                     emitToast(tr.toastPaused)
                 }
             }
@@ -279,8 +289,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             if (updated.status == TimerStatus.RUNNING) {
                 alarmScheduler.scheduleAlarmsForState(updated, now)
             } else {
-                alarmScheduler.cancelAllAlarms()
+                alarmScheduler.cancelBakeAlarms()
             }
+            syncOngoingBakeNotification(updated, now)
             emitToast(tr.toastShifted(minutes))
         }
     }
@@ -324,8 +335,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             if (updated.status == TimerStatus.RUNNING) {
                 alarmScheduler.scheduleAlarmsForState(updated, now)
             } else {
-                alarmScheduler.cancelAllAlarms()
+                alarmScheduler.cancelBakeAlarms()
             }
+            syncOngoingBakeNotification(updated, now)
             emitToast(tr.toastTimeSet(formatted))
         }
     }
@@ -351,6 +363,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             if (updated.status == TimerStatus.RUNNING) {
                 alarmScheduler.scheduleAlarmsForState(updated)
             }
+            syncOngoingBakeNotification(updated)
         }
     }
 
@@ -361,12 +374,13 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
         AlarmPlaybackService.stop(app)
         viewModelScope.launch {
-            dataStore.updateState { s ->
+            val updated = dataStore.updateState { s ->
                 s.copy(
                     checkedIds = s.checkedIds + alertId,
                     activeAlertId = null
                 )
             }
+            syncOngoingBakeNotification(updated)
             emitToast(tr.toastStepAck)
         }
     }
@@ -404,12 +418,34 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateFeedReminder(enabled: Boolean, hour: Int, minute: Int) {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                s.copy(
+                    feedReminderEnabled = enabled,
+                    feedReminderHour = safeHour,
+                    feedReminderMinute = safeMinute
+                )
+            }
+            if (updated.feedReminderEnabled) {
+                alarmScheduler.scheduleFeedReminder(updated)
+                val formatted = "%02d:%02d".format(Locale.US, safeHour, safeMinute)
+                emitToast(Strings.forLang(updated.lang).toastFeedReminderSaved(formatted))
+            } else {
+                alarmScheduler.cancelFeedReminder()
+                emitToast(Strings.forLang(updated.lang).toastFeedReminderDisabled)
+            }
+        }
+    }
+
     fun performReset() {
         val tr = Strings.forLang(state.value.lang)
-        alarmScheduler.cancelAllAlarms()
+        alarmScheduler.cancelBakeAlarms()
         AlarmPlaybackService.stop(app)
         viewModelScope.launch {
-            dataStore.updateState { s ->
+            val updated = dataStore.updateState { s ->
                 s.copy(
                     status = TimerStatus.IDLE,
                     startTimestamp = null,
@@ -419,8 +455,19 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     activeAlertId = null
                 )
             }
+            syncOngoingBakeNotification(updated)
             emitToast(tr.toastReset)
         }
+    }
+
+    private fun syncOngoingBakeNotification(
+        state: SourdoughState,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        NotificationHelper.updateOngoingBakeNotification(
+            app,
+            buildOngoingBakeSummary(state, nowMs)
+        )
     }
 
     fun notifyAlreadyZero() {

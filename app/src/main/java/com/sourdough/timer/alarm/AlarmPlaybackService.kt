@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
@@ -24,10 +26,29 @@ class AlarmPlaybackService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var fallbackLoopRunning = false
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val audioFocusLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val audioManager: AudioManager by lazy {
+        getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                mainHandler.post { stopAlarmAndSelf() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Ignore transient/ducking so the sourdough alarm remains audible.
+            }
+        }
+    }
 
     private val autoStopRunnable = Runnable {
         stopPlaybackOnly()
+        abandonAlarmAudioFocus()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -78,6 +99,7 @@ class AlarmPlaybackService : Service() {
 
         stopPlaybackOnly()
         if (!muted) {
+            requestAlarmAudioFocus()
             startAlarmAudio(isFinal = step.id == 8)
             startVibration()
             mainHandler.removeCallbacks(autoStopRunnable)
@@ -85,6 +107,52 @@ class AlarmPlaybackService : Service() {
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun requestAlarmAudioFocus() {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(attrs)
+            .setWillPauseWhenDucked(true)
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
+            .build()
+
+        synchronized(audioFocusLock) {
+            val previous = audioFocusRequest
+            if (previous != null) {
+                try {
+                    audioManager.abandonAudioFocusRequest(previous)
+                } catch (_: Exception) {
+                }
+            }
+            audioFocusRequest = focusReq
+        }
+
+        try {
+            // Even if requestAudioFocus returns AUDIOFOCUS_REQUEST_FAILED, proceed to play
+            // alarm audio as a safety fallback so baking alerts are never silently dropped.
+            audioManager.requestAudioFocus(focusReq)
+        } catch (_: Exception) {
+            // Safety fallback: continue playing alarm audio.
+        }
+    }
+
+    private fun abandonAlarmAudioFocus() {
+        val toAbandon = synchronized(audioFocusLock) {
+            val current = audioFocusRequest
+            audioFocusRequest = null
+            current
+        } ?: return
+
+        try {
+            audioManager.abandonAudioFocusRequest(toAbandon)
+        } catch (_: Exception) {
+        }
     }
 
     private fun startAlarmAudio(isFinal: Boolean) {
@@ -176,10 +244,13 @@ class AlarmPlaybackService : Service() {
         } catch (_: Exception) {
         }
         vibrator = null
+
+        abandonAlarmAudioFocus()
     }
 
     private fun stopAlarmAndSelf() {
         stopPlaybackOnly()
+        abandonAlarmAudioFocus()
         stopForeground(STOP_FOREGROUND_REMOVE)
         NotificationHelper.cancelAlarmNotification(this)
         stopSelf()
@@ -187,6 +258,7 @@ class AlarmPlaybackService : Service() {
 
     override fun onDestroy() {
         stopPlaybackOnly()
+        abandonAlarmAudioFocus()
         super.onDestroy()
     }
 
