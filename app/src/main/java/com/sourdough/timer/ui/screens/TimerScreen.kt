@@ -1234,9 +1234,9 @@ private fun FirstShapingCard(
     val colors = SourdoughTheme.colors
     val (pillBg, pillFg, statusText) = when (state.status) {
         TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
-        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusRunning)
+        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusShapingRunning)
         TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
-        TimerStatus.FINISHED -> Triple(colors.successSoft, colors.success, strings.statusFinished)
+        TimerStatus.FINISHED -> Triple(colors.successSoft, colors.success, strings.statusShapingFinished)
     }
 
     val (primaryBtnColor, primaryBtnTextColor) = when (state.status) {
@@ -1762,7 +1762,7 @@ private fun OvenBakingCard(
 
     val (pillBg, pillFg, statusText) = when (state.status) {
         TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
-        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusRunning)
+        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusBakingRunning)
         TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
         TimerStatus.FINISHED -> Triple(colors.alertSoft, colors.alert, strings.ovenOvertimeBannerTitle)
     }
