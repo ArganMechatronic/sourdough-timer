@@ -28,7 +28,8 @@ data class OngoingBakeSummary(
     val usesChronometer: Boolean = false,
     val lang: AppLanguage = AppLanguage.FR,
     val startTimestampMs: Long = 0L,
-    val bakeId: String = BakeSession.DEFAULT_BAKE_ID
+    val bakeId: String = BakeSession.DEFAULT_BAKE_ID,
+    val allowNotificationPause: Boolean = true
 )
 
 fun buildOngoingBakeSummaryForBake(
@@ -198,7 +199,8 @@ fun buildOngoingBakeSummaryForBake(
                         usesChronometer = true,
                         lang = lang,
                         startTimestampMs = finishedAtMs,
-                        bakeId = bake.id
+                        bakeId = bake.id,
+                        allowNotificationPause = false
                     )
                 } else {
                     OngoingBakeSummary(
@@ -243,7 +245,8 @@ fun buildOngoingBakeSummaryForBake(
                 usesChronometer = false,
                 lang = lang,
                 startTimestampMs = baseStartTs,
-                bakeId = bake.id
+                bakeId = bake.id,
+                allowNotificationPause = !isRunning
             )
         }
 
@@ -378,9 +381,13 @@ class BakeMediaSessionManager(private val appContext: Context) {
                 PlaybackState.STATE_PAUSED
             }
             val playbackSpeed = if (summary.isRunning) 1.0f else 0.0f
-            val actions = PlaybackState.ACTION_PLAY_PAUSE or
-                PlaybackState.ACTION_PLAY or
-                PlaybackState.ACTION_PAUSE
+            val actions = if (summary.isRunning && !summary.allowNotificationPause) {
+                0L
+            } else {
+                PlaybackState.ACTION_PLAY_PAUSE or
+                    PlaybackState.ACTION_PLAY or
+                    PlaybackState.ACTION_PAUSE
+            }
 
             val playbackState = PlaybackState.Builder()
                 .setActions(actions)

@@ -224,7 +224,12 @@ data class AppStrings(
     val removeBakeConfirm: String,
     val toastBakeAdded: (String) -> String,
     val toastBakeRemoved: (String) -> String,
-    val toastMaxBakes: String
+    val toastMaxBakes: String,
+    // Oven pause safety
+    val ovenPauseConfirmTitle: String,
+    val ovenPauseConfirmDesc: String,
+    val ovenKeepRunningBtn: String,
+    val statusOvenPaused: String
 ) {
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -467,7 +472,11 @@ object Strings {
         removeBakeConfirm = "Supprimer",
         toastBakeAdded = { name -> "$name ajouté." },
         toastBakeRemoved = { name -> "$name supprimé." },
-        toastMaxBakes = "Nombre maximum de pains simultanés atteint."
+        toastMaxBakes = "Nombre maximum de pains simultanés atteint.",
+        ovenPauseConfirmTitle = "Mettre le four en pause ?",
+        ovenPauseConfirmDesc = "Le pain est toujours dans le four. Les alarmes du four seront interrompues jusqu'à la reprise.",
+        ovenKeepRunningBtn = "Continuer",
+        statusOvenPaused = "Four en pause"
     )
 
     private val en = AppStrings(
@@ -703,7 +712,11 @@ object Strings {
         removeBakeConfirm = "Remove",
         toastBakeAdded = { name -> "$name added." },
         toastBakeRemoved = { name -> "$name removed." },
-        toastMaxBakes = "Maximum number of concurrent bakes reached."
+        toastMaxBakes = "Maximum number of concurrent bakes reached.",
+        ovenPauseConfirmTitle = "Pause oven timer?",
+        ovenPauseConfirmDesc = "Your bread is still in the oven. Oven alarms will stop until you resume.",
+        ovenKeepRunningBtn = "Keep running",
+        statusOvenPaused = "Oven paused"
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

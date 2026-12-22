@@ -270,34 +270,14 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val toggleIntent = Intent(appContext, AlarmActionReceiver::class.java).apply {
-            action = ACTION_TOGGLE_PAUSE_FROM_NOTIF
-            putExtra(EXTRA_BAKE_ID, summary.bakeId)
-        }
-        val togglePendingIntent = PendingIntent.getBroadcast(
-            appContext,
-            501,
-            toggleIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val actionIconRes = if (summary.isRunning) {
-            R.drawable.ic_notif_pause
-        } else {
-            R.drawable.ic_notif_play
-        }
-        val actionLabel = if (summary.isRunning) tr.notifActionPause else tr.notifActionResume
-        val toggleAction = Notification.Action.Builder(
-            Icon.createWithResource(appContext, actionIconRes),
-            actionLabel,
-            togglePendingIntent
-        ).build()
-
+        val showToggleAction = !summary.isRunning || summary.allowNotificationPause
         val mediaStyle = Notification.MediaStyle().apply {
             if (token != null) {
                 setMediaSession(token)
             }
-            setShowActionsInCompactView(0)
+            if (showToggleAction) {
+                setShowActionsInCompactView(0)
+            }
         }
 
         val builder = Notification.Builder(appContext, ONGOING_BAKE_CHANNEL_ID)
@@ -309,8 +289,33 @@ object NotificationHelper {
             .setOngoing(summary.isRunning)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
-            .addAction(toggleAction)
             .setStyle(mediaStyle)
+
+        if (showToggleAction) {
+            val toggleIntent = Intent(appContext, AlarmActionReceiver::class.java).apply {
+                action = ACTION_TOGGLE_PAUSE_FROM_NOTIF
+                putExtra(EXTRA_BAKE_ID, summary.bakeId)
+            }
+            val togglePendingIntent = PendingIntent.getBroadcast(
+                appContext,
+                501,
+                toggleIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val actionIconRes = if (summary.isRunning) {
+                R.drawable.ic_notif_pause
+            } else {
+                R.drawable.ic_notif_play
+            }
+            val actionLabel = if (summary.isRunning) tr.notifActionPause else tr.notifActionResume
+            val toggleAction = Notification.Action.Builder(
+                Icon.createWithResource(appContext, actionIconRes),
+                actionLabel,
+                togglePendingIntent
+            ).build()
+            builder.addAction(toggleAction)
+        }
 
         if (summary.usesChronometer) {
             val baseWhen = if (summary.startTimestampMs > 0L) {

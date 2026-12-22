@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -1982,6 +1983,7 @@ private fun OvenBakingCard(
     val totalRemainingBakeMs = (timings.totalBakingDurationMs - elapsedMs).coerceAtLeast(0L)
     val overtimeMs = state.ovenOvertimeMs(nowMs)
     val isFinished = state.status == TimerStatus.FINISHED
+    var showPauseConfirmDialog by remember { mutableStateOf(false) }
 
     val phaseTitle = when (phase) {
         OvenPhase.CLOSED -> strings.ovenPhaseClosedLabel
@@ -1997,7 +1999,7 @@ private fun OvenBakingCard(
     val (pillBg, pillFg, statusText) = when (state.status) {
         TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
         TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusBakingRunning)
-        TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
+        TimerStatus.PAUSED -> Triple(colors.alertSoft, colors.alert, strings.statusOvenPaused)
         TimerStatus.FINISHED -> Triple(colors.alertSoft, colors.alert, strings.ovenOvertimeBannerTitle)
     }
 
@@ -2270,6 +2272,14 @@ private fun OvenBakingCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            } else if (state.status == TimerStatus.RUNNING) {
+                // During active baking, avoid a large pause button to prevent accidental taps.
+                Text(
+                    text = strings.ovenAutoChainNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center
+                )
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2341,7 +2351,94 @@ private fun OvenBakingCard(
                 valueText = TimeFormatting.formatClock(baseStartTs + timings.totalBakingDurationMs),
                 isCompleted = isFinished
             )
+
+            if (state.status == TimerStatus.RUNNING) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showPauseConfirmDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = strings.btnPause,
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    TextButton(onClick = onResetClick) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = strings.btnReset,
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showPauseConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showPauseConfirmDialog = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = strings.ovenPauseConfirmTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text
+                )
+            },
+            text = {
+                Text(
+                    text = strings.ovenPauseConfirmDesc,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPauseConfirmDialog = false
+                        onStartPause()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.alert,
+                        contentColor = colors.onAlert
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(strings.btnPause, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPauseConfirmDialog = false }) {
+                    Text(
+                        text = strings.ovenKeepRunningBtn,
+                        color = colors.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
     }
 }
 

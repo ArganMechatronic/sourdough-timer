@@ -90,6 +90,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
                                 val stageDurationMs = bake.currentStageDurationMs()
                                 when (bake.status) {
                                     TimerStatus.RUNNING -> {
+                                        // Guard against accidental one-tap lock-screen pause while bread is in the oven
+                                        if (bake.bakeStage == BakeStage.BAKING) return@updateBake bake
                                         if (hasExpected && !expectedRunning) return@updateBake bake
                                         val elapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, stageDurationMs)
                                         bake.copy(

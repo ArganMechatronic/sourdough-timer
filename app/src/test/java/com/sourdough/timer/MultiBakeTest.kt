@@ -178,6 +178,8 @@ class MultiBakeTest {
         assertTrue(summary.title.contains("Bake #2"))
         assertTrue(summary.title.contains("+1 active"))
         assertTrue(summary.subtitle.contains("260°C"))
+        // Running oven timer disarms one-tap lock-screen pause to prevent accidental pausing
+        assertFalse(summary.allowNotificationPause)
 
         // Slot allocation reuses lowest free slot when a middle bake is removed
         val nextSlot = BakeSession.allocateNextSlot(listOf(fridgeBake, prepBake))
