@@ -1850,9 +1850,9 @@ private fun OvenBakingCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val phases = listOf(
-                    Triple(OvenPhase.CLOSED, strings.ovenPhaseClosedLabel, "${timings.closedOvenMinutes}m"),
-                    Triple(OvenPhase.OPEN, strings.ovenPhaseOpenLabel, "${timings.openOvenMinutes}m"),
-                    Triple(OvenPhase.UPSIDE_DOWN, strings.ovenPhaseUpsideDownLabel, "${timings.upsideDownMinutes}m")
+                    Triple(OvenPhase.CLOSED, strings.ovenPhaseClosedChip, "${timings.closedOvenMinutes}m"),
+                    Triple(OvenPhase.OPEN, strings.ovenPhaseOpenChip, "${timings.openOvenMinutes}m"),
+                    Triple(OvenPhase.UPSIDE_DOWN, strings.ovenPhaseUpsideDownChip, "${timings.upsideDownMinutes}m")
                 )
                 val currentIdx = phases.indexOfFirst { it.first == phase }
                 phases.forEachIndexed { idx, (p, label, minTxt) ->
