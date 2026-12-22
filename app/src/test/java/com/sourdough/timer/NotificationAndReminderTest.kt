@@ -200,7 +200,7 @@ class NotificationAndReminderTest {
         val cooling = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
-                bakeStage = BakeStage.COOLING,
+                bakeStage = BakeStage.COMPLETED,
                 status = TimerStatus.RUNNING,
                 startTimestamp = base
             ),

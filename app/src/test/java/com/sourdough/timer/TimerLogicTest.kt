@@ -15,8 +15,8 @@ class TimerLogicTest {
 
     @Test
     fun fermentationStepsCoverFullFiveHours() {
-        assertEquals(8, FERMENTATION_STEPS.size)
-        assertEquals(40, FERMENTATION_STEPS.first().minutes)
+        assertEquals(7, FERMENTATION_STEPS.size)
+        assertEquals(43, FERMENTATION_STEPS.first().minutes)
         assertEquals(300, FERMENTATION_STEPS.last().minutes)
         assertEquals(TOTAL_MS, FERMENTATION_STEPS.last().offsetMs)
     }
@@ -29,13 +29,13 @@ class TimerLogicTest {
             startTimestamp = start
         )
 
-        // At +39m59s, next step is still step 1 (+40m)
-        val beforeStep1 = start + 39 * 60_000L + 59_000L
-        assertEquals(39 * 60_000L + 59_000L, state.elapsedMs(beforeStep1))
+        // At +42m59s, next step is still step 1 (+43m)
+        val beforeStep1 = start + 42 * 60_000L + 59_000L
+        assertEquals(42 * 60_000L + 59_000L, state.elapsedMs(beforeStep1))
         assertEquals(1, state.nextPendingStep(beforeStep1)?.id)
 
-        // At +40m00s, next step advances to step 2 (+80m)
-        val atStep1 = start + 40 * 60_000L
+        // At +43m00s, next step advances to step 2 (+86m)
+        val atStep1 = start + 43 * 60_000L
         assertEquals(2, state.nextPendingStep(atStep1)?.id)
 
         // After 5h, no pending step remains

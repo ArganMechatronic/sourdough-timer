@@ -82,7 +82,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                                         BakeStage.BULK_FERMENTATION,
                                         BakeStage.FIRST_SHAPING,
                                         BakeStage.BAKING,
-                                        BakeStage.COOLING
+                                        BakeStage.COMPLETED
                                     )
                                 ) {
                                     return@updateBake bake

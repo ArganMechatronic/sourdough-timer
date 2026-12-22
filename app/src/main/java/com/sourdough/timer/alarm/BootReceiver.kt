@@ -126,7 +126,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
             }
 
-            BakeStage.COOLING -> {
+            BakeStage.COMPLETED -> {
                 val stageDurationMs = activeStageDurationMs(bake)
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val targetId = BakeAlarmTarget.TARGET_ID_COOLING
@@ -144,8 +144,7 @@ class BootReceiver : BroadcastReceiver() {
 
             BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
-            BakeStage.COLD_PROOF,
-            BakeStage.COMPLETED -> bake
+            BakeStage.COLD_PROOF -> bake
         }
     }
 

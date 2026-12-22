@@ -93,7 +93,7 @@ class AlarmScheduler(private val context: Context) {
                     }
                 }
             }
-            BakeStage.COOLING -> {
+            BakeStage.COMPLETED -> {
                 val targetId = BakeAlarmTarget.TARGET_ID_COOLING
                 if (targetId !in bake.checkedIds && targetId !in bake.triggeredIds) {
                     val triggerAtMs = startTs + timings.coolingDurationMs
@@ -103,7 +103,7 @@ class AlarmScheduler(private val context: Context) {
                     }
                 }
             }
-            BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> Unit
+            BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> Unit
         }
     }
 

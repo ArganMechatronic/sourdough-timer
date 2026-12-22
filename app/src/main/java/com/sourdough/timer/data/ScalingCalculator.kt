@@ -187,11 +187,12 @@ object ScalingCalculator {
         loafCount: Int = DEFAULT_LOAF_COUNT
     ): List<FermentationStep> {
         val bulkMin = timings(flourGrams, loafCount).bulkMinutes
+        val intervals = (BULK_FOLD_COUNT + 1).toDouble()
         return FERMENTATION_STEPS.map { base ->
-            val scaledMin = if (base.id == 8) {
+            val scaledMin = if (base.id == FINAL_BULK_STEP_ID) {
                 bulkMin
             } else {
-                (bulkMin * base.minutes / 300.0).roundToInt().coerceIn(1, bulkMin - 1)
+                (bulkMin * base.id / intervals).roundToInt().coerceIn(1, bulkMin - 1)
             }
             base.copy(
                 minutes = scaledMin,
@@ -287,7 +288,7 @@ object ScalingCalculator {
         val ing = ingredients(flourGrams, loafCount)
         val tm = timings(flourGrams, loafCount)
         val bulkLabel = formatDurationCompact(tm.bulkMinutes)
-        val foldIntervalMin = (tm.bulkMinutes * 40.0 / 300.0).roundToInt()
+        val foldIntervalMin = (tm.bulkMinutes / (BULK_FOLD_COUNT + 1).toDouble()).roundToInt()
 
         val divideNoteFr = if (ing.loafCount > 1) {
             " Divisez d'abord la pâte en ${ing.loafCount} pâtons d'environ ${ing.singleLoafDoughWeightGrams}g."
@@ -338,8 +339,8 @@ object ScalingCalculator {
                 highlight = true,
                 titleFr = "Fermentation et rabats ($bulkLabel)",
                 titleEn = "Bulk fermentation & folds ($bulkLabel)",
-                bodyFr = "Laissez fermenter $bulkLabel. Effectuez 7 séries de rabats environ toutes les $foldIntervalMin min pour renforcer le gluten jusqu'à la fin de fermentation.",
-                bodyEn = "Let bulk ferment for $bulkLabel. Perform 7 sets of stretch & folds roughly every $foldIntervalMin min to build gluten strength until bulk fermentation completes."
+                bodyFr = "Laissez fermenter $bulkLabel. Effectuez 6 séries de rabats environ toutes les $foldIntervalMin min pour renforcer le gluten jusqu'à la fin de fermentation.",
+                bodyEn = "Let bulk ferment for $bulkLabel. Perform 6 sets of stretch & folds roughly every $foldIntervalMin min to build gluten strength until bulk fermentation completes."
             ),
             RecipeStep(
                 num = 5,

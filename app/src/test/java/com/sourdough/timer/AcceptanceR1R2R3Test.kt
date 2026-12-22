@@ -369,9 +369,9 @@ class AcceptanceR1R2R3Test {
             assertEquals(c.expectedUpsideMin, tm.upsideDownMinutes)
             assertEquals(c.expectedUpsideTemp, tm.upsideDownTempC)
 
-            // Bulk steps strictly increasing and ending at bulkMinutes
+            // Bulk steps strictly increasing (6 folds + end = 7 milestones) and ending at bulkMinutes
             val steps = ScalingCalculator.scaledBulkSteps(c.flour, c.loaves)
-            assertEquals(8, steps.size)
+            assertEquals(7, steps.size)
             assertEquals(c.expectedBulkMin, steps.last().minutes)
             for (i in 1 until steps.size) {
                 assertTrue(steps[i].minutes > steps[i - 1].minutes)
@@ -391,7 +391,7 @@ class AcceptanceR1R2R3Test {
 
         // Stage/phase validity cross-checks
         val bulk1 = resolveAlarmTarget(1, state600)!!
-        val bulk8 = resolveAlarmTarget(8, state600)!!
+        val bulkFinal = resolveAlarmTarget(7, state600)!!
         val shape1 = resolveAlarmTarget(11, state600)!!
         val ovenClosed = resolveAlarmTarget(21, state600)!!
         val ovenOpen = resolveAlarmTarget(22, state600)!!
@@ -399,7 +399,7 @@ class AcceptanceR1R2R3Test {
         val ovenOvertime = resolveAlarmTarget(24, state600)!!
 
         assertFalse(bulk1.stopsTimerOnTrigger)
-        assertTrue(bulk8.stopsTimerOnTrigger)
+        assertTrue(bulkFinal.stopsTimerOnTrigger)
         assertTrue(shape1.stopsTimerOnTrigger)
         // Closed and Open auto-advance continuously without stopping the oven timer
         assertFalse(ovenClosed.stopsTimerOnTrigger)
@@ -422,7 +422,7 @@ class AcceptanceR1R2R3Test {
         assertFalse(isTargetValidForState(ovenClosed, stBulk))
 
         assertTrue(isTargetValidForState(shape1, stShape1))
-        assertFalse(isTargetValidForState(bulk8, stShape1))
+        assertFalse(isTargetValidForState(bulkFinal, stShape1))
 
         for (t in targets) {
             assertFalse(isTargetValidForState(t, stShape2))

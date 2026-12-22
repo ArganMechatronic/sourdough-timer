@@ -10,7 +10,6 @@ enum class BakeStage(val code: String) {
     SECOND_SHAPING("second_shaping"),
     COLD_PROOF("cold_proof"),
     BAKING("baking"),
-    COOLING("cooling"),
     COMPLETED("completed");
 
     companion object {
@@ -20,8 +19,7 @@ enum class BakeStage(val code: String) {
             "second_shaping" -> SECOND_SHAPING
             "cold_proof" -> COLD_PROOF
             "baking" -> BAKING
-            "cooling" -> COOLING
-            "completed" -> COMPLETED
+            "cooling", "completed" -> COMPLETED
             else -> PREPARATION
         }
     }
@@ -69,7 +67,7 @@ sealed class BakeAlarmTarget(
     data class BulkStepTarget(val step: FermentationStep) : BakeAlarmTarget(
         id = step.id,
         requestCode = REQUEST_CODE_BASE + step.id,
-        isFinalInStage = (step.id == 8)
+        isFinalInStage = (step.id == FINAL_BULK_STEP_ID)
     )
 
     data class FirstShapingTarget(val durationMinutes: Int) : BakeAlarmTarget(
@@ -113,7 +111,7 @@ sealed class BakeAlarmTarget(
     }
 
     fun alertTitle(lang: AppLanguage, strings: AppStrings = Strings.forLang(lang)): String = when (this) {
-        is BulkStepTarget -> if (step.id == 8) {
+        is BulkStepTarget -> if (step.id == FINAL_BULK_STEP_ID) {
             strings.alertFinalTitle
         } else {
             strings.alertStepTitle(step.name(lang))
@@ -154,7 +152,7 @@ sealed class BakeAlarmTarget(
         const val OVEN_OVERTIME_MINUTES = 3
         const val OVEN_OVERTIME_DELAY_MS = OVEN_OVERTIME_MINUTES * 60_000L
 
-        val ALL_ALARM_TARGET_IDS: List<Int> = (1..8) + listOf(
+        val ALL_ALARM_TARGET_IDS: List<Int> = (1..FINAL_BULK_STEP_ID) + listOf(
             TARGET_ID_FIRST_SHAPING,
             TARGET_ID_OVEN_CLOSED,
             TARGET_ID_OVEN_OPEN,
@@ -174,7 +172,7 @@ sealed class BakeAlarmTarget(
 fun resolveAlarmTarget(targetId: Int, bake: BakeSession): BakeAlarmTarget? {
     val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
     return when (targetId) {
-        in 1..8 -> {
+        in 1..FINAL_BULK_STEP_ID -> {
             val step = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 .firstOrNull { it.id == targetId }
                 ?: return null
@@ -216,7 +214,7 @@ fun isTargetValidForBake(target: BakeAlarmTarget, bake: BakeSession): Boolean = 
     is BakeAlarmTarget.FirstShapingTarget -> bake.bakeStage == BakeStage.FIRST_SHAPING
     is BakeAlarmTarget.OvenPhaseTarget -> bake.bakeStage == BakeStage.BAKING
     is BakeAlarmTarget.OvenOvertimeTarget -> bake.bakeStage == BakeStage.BAKING
-    is BakeAlarmTarget.CoolingTarget -> bake.bakeStage == BakeStage.COOLING
+    is BakeAlarmTarget.CoolingTarget -> bake.bakeStage == BakeStage.COMPLETED
 }
 
 fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boolean =
@@ -228,8 +226,8 @@ fun activeStageDurationMs(bake: BakeSession): Long {
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.totalBakingDurationMs
-        BakeStage.COOLING -> timings.coolingDurationMs
-        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
+        BakeStage.COMPLETED -> timings.coolingDurationMs
+        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> 0L
     }
 }
 

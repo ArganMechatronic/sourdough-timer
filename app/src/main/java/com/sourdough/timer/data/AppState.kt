@@ -239,16 +239,17 @@ data class SourdoughState(
 
 const val TOTAL_MINUTES = 300
 const val TOTAL_MS = TOTAL_MINUTES * 60_000L
+const val BULK_FOLD_COUNT = 6
+const val FINAL_BULK_STEP_ID = BULK_FOLD_COUNT + 1
 
 val FERMENTATION_STEPS: List<FermentationStep> = listOf(
-    FermentationStep(1, 40, "+0h40", "Rabat 1", "Stretch & Fold 1"),
-    FermentationStep(2, 80, "+1h20", "Rabat 2", "Stretch & Fold 2"),
-    FermentationStep(3, 120, "+2h00", "Rabat 3", "Stretch & Fold 3"),
-    FermentationStep(4, 160, "+2h40", "Rabat 4", "Stretch & Fold 4"),
-    FermentationStep(5, 200, "+3h20", "Rabat 5", "Stretch & Fold 5"),
-    FermentationStep(6, 240, "+4h00", "Rabat 6", "Stretch & Fold 6"),
-    FermentationStep(7, 280, "+4h40", "Rabat 7", "Stretch & Fold 7"),
-    FermentationStep(8, 300, "+5h00", "Fin de fermentation", "End of Bulk Fermentation")
+    FermentationStep(1, 43, "+0h43", "Rabat 1", "Stretch & Fold 1"),
+    FermentationStep(2, 86, "+1h26", "Rabat 2", "Stretch & Fold 2"),
+    FermentationStep(3, 129, "+2h09", "Rabat 3", "Stretch & Fold 3"),
+    FermentationStep(4, 171, "+2h51", "Rabat 4", "Stretch & Fold 4"),
+    FermentationStep(5, 214, "+3h34", "Rabat 5", "Stretch & Fold 5"),
+    FermentationStep(6, 257, "+4h17", "Rabat 6", "Stretch & Fold 6"),
+    FermentationStep(FINAL_BULK_STEP_ID, 300, "+5h00", "Fin de fermentation", "End of Bulk Fermentation")
 )
 
 fun findStepById(stepId: Int): FermentationStep? =

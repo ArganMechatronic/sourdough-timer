@@ -282,7 +282,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
-            BakeStage.COOLING -> {
+            BakeStage.COMPLETED -> {
                 val stageDurationMs = activeStageDurationMs(bake)
                 val elapsed = bake.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
@@ -292,7 +292,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val updated = dataStore.updateState { s ->
                     s.updateBake(bake.id) { b ->
-                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.COOLING) {
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.COMPLETED) {
                             return@updateBake b
                         }
                         val nextAlertId = if (targetId !in b.checkedIds) targetId else b.activeAlertId
@@ -316,8 +316,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
             BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
-            BakeStage.COLD_PROOF,
-            BakeStage.COMPLETED -> Unit
+            BakeStage.COLD_PROOF -> Unit
         }
     }
 
@@ -764,9 +763,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 s.updateBake(activeBake.id) { b ->
                     if (b.bakeStage != BakeStage.BAKING) return@updateBake b
                     val bakeElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    // Merged Cool + Done stage: enter COMPLETED with live cooling countdown & auto-sync
                     b.copy(
                         accumulatedPrepMs = b.accumulatedPrepMs + bakeElapsed,
-                        bakeStage = BakeStage.COOLING,
+                        bakeStage = BakeStage.COMPLETED,
                         status = TimerStatus.RUNNING,
                         startTimestamp = now,
                         pausedElapsedMs = 0L,
@@ -786,7 +786,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun finishBake() {
         val activeBake = state.value.activeBake
-        if (activeBake.bakeStage != BakeStage.BAKING && activeBake.bakeStage != BakeStage.COOLING) return
+        if (activeBake.bakeStage != BakeStage.BAKING && activeBake.bakeStage != BakeStage.COMPLETED) return
         val now = System.currentTimeMillis()
         alarmScheduler.cancelBakeAlarms(activeBake.slot)
         if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
@@ -794,16 +794,20 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
                 s.updateBake(activeBake.id) { b ->
-                    if (b.bakeStage != BakeStage.BAKING && b.bakeStage != BakeStage.COOLING) {
+                    if (b.bakeStage != BakeStage.BAKING && b.bakeStage != BakeStage.COMPLETED) {
                         return@updateBake b
                     }
-                    val stageElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    val stageElapsed = if (b.bakeStage == BakeStage.BAKING) {
+                        b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    } else {
+                        0L
+                    }
                     b.copy(
                         accumulatedPrepMs = b.accumulatedPrepMs + stageElapsed,
                         bakeStage = BakeStage.COMPLETED,
                         status = TimerStatus.FINISHED,
                         startTimestamp = null,
-                        pausedElapsedMs = 0L,
+                        pausedElapsedMs = b.currentStageDurationMs(),
                         activeAlertId = null
                     )
                 }

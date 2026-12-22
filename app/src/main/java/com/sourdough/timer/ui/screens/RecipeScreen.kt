@@ -115,12 +115,12 @@ fun RecipeScreen(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Ingredients & Scaling Card
+        // Ingredients & Scaling Card (flat minimalist outline matching background)
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
-            shadowElevation = 2.dp,
+            color = colors.background,
+            border = BorderStroke(1.25.dp, colors.border),
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

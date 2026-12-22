@@ -302,7 +302,7 @@ class CrumbFeaturesTest {
         val t0 = 1_700_000_000_000L
         val tm = ScalingCalculator.timings(500, 1)
 
-        // 1. BULK_FERMENTATION: countdown to next fold (+40m fold at 15m elapsed -> 25m remaining)
+        // 1. BULK_FERMENTATION: countdown to next fold (+43m fold 1 at 15m elapsed -> 28m remaining)
         val bulk = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
@@ -314,7 +314,7 @@ class CrumbFeaturesTest {
         )
         assertTrue(bulk.isActive)
         assertTrue(bulk.isCountdown)
-        assertEquals(25 * 60_000L, bulk.timerDisplayMs)
+        assertEquals(28 * 60_000L, bulk.timerDisplayMs)
         assertEquals("Bulk", bulk.stageName)
 
         // 2. FIRST_SHAPING: countdown to end of 20m bench rest
@@ -380,11 +380,11 @@ class CrumbFeaturesTest {
         assertEquals(15 * 60_000L, bakingOpen.timerDisplayMs)
         assertEquals(tm.totalBakingDurationMs, bakingOpen.totalMs)
 
-        // 6. COOLING: countdown to end of 60m wire-rack cooling
+        // 6. COMPLETED (merged Cool + Done): countdown to end of 60m wire-rack cooling
         val cooling = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
-                bakeStage = BakeStage.COOLING,
+                bakeStage = BakeStage.COMPLETED,
                 status = TimerStatus.RUNNING,
                 startTimestamp = t0 - 18 * 60_000L
             ),

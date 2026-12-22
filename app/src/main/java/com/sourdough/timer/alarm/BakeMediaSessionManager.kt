@@ -45,7 +45,7 @@ fun buildOngoingBakeSummaryForBake(
     val bakeName = bake.displayName(lang)
 
     when (bake.bakeStage) {
-        BakeStage.PREPARATION, BakeStage.COMPLETED -> {
+        BakeStage.PREPARATION -> {
             return OngoingBakeSummary(
                 isActive = false,
                 isRunning = false,
@@ -306,7 +306,7 @@ fun buildOngoingBakeSummaryForBake(
             )
         }
 
-        BakeStage.COOLING -> {
+        BakeStage.COMPLETED -> {
             val totalMs = bake.currentStageDurationMs()
             if (bake.status == TimerStatus.IDLE || bake.status == TimerStatus.FINISHED) {
                 return OngoingBakeSummary(

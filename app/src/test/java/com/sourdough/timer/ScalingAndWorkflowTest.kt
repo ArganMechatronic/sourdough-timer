@@ -244,15 +244,15 @@ class ScalingAndWorkflowTest {
             bakeStage = BakeStage.BULK_FERMENTATION
         )
         val bulk1 = resolveAlarmTarget(1, state600) as? BakeAlarmTarget.BulkStepTarget
-        val bulk8 = resolveAlarmTarget(8, state600) as? BakeAlarmTarget.BulkStepTarget
+        val bulkFinal = resolveAlarmTarget(7, state600) as? BakeAlarmTarget.BulkStepTarget
         assertNotNull(bulk1)
-        assertNotNull(bulk8)
+        assertNotNull(bulkFinal)
         assertEquals(9001, bulk1!!.requestCode)
         assertFalse(bulk1.isFinalInStage)
-        assertEquals(9008, bulk8!!.requestCode)
-        assertTrue(bulk8.isFinalInStage)
-        assertEquals(304, bulk8.step.minutes)
-        assertTrue(isTargetValidForState(bulk8, state600))
+        assertEquals(9007, bulkFinal!!.requestCode)
+        assertTrue(bulkFinal.isFinalInStage)
+        assertEquals(304, bulkFinal.step.minutes)
+        assertTrue(isTargetValidForState(bulkFinal, state600))
 
         val shape1State = state600.updateActiveBake { it.copy(bakeStage = BakeStage.FIRST_SHAPING) }
         val shapeTarget = resolveAlarmTarget(11, shape1State) as? BakeAlarmTarget.FirstShapingTarget
@@ -261,7 +261,7 @@ class ScalingAndWorkflowTest {
         assertEquals(21, shapeTarget.durationMinutes)
         assertTrue(shapeTarget.isFinalInStage)
         assertTrue(isTargetValidForState(shapeTarget, shape1State))
-        assertFalse(isTargetValidForState(bulk8, shape1State))
+        assertFalse(isTargetValidForState(bulkFinal, shape1State))
 
         val bakingClosedState = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.CLOSED) }
         val closedTarget = resolveAlarmTarget(21, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
@@ -292,7 +292,8 @@ class ScalingAndWorkflowTest {
         // Continuous total baking duration at 600g/1 loaf: 22m + 22m + 11m = 55m
         assertEquals(55 * 60_000L, activeStageDurationMs(bakingClosedState))
 
-        val coolingState = state600.updateActiveBake { it.copy(bakeStage = BakeStage.COOLING) }
+        // Merged Cool + Done stage (BakeStage.COMPLETED) hosts the cooling timer
+        val coolingState = state600.updateActiveBake { it.copy(bakeStage = BakeStage.COMPLETED) }
         val coolingTarget = resolveAlarmTarget(31, coolingState) as? BakeAlarmTarget.CoolingTarget
         assertNotNull(coolingTarget)
         assertEquals(9031, coolingTarget!!.requestCode)
