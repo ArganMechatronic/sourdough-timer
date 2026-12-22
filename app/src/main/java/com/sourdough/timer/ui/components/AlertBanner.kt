@@ -43,7 +43,7 @@ import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.FermentationStep
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.i18n.AppStrings
-import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTheme
 
 @Composable
 fun ActiveAlertBanner(
@@ -55,6 +55,7 @@ fun ActiveAlertBanner(
     onSilence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SourdoughTheme.colors
     val infiniteTransition = rememberInfiniteTransition(label = "alertPulse")
     val pulseElevation by infiniteTransition.animateFloat(
         initialValue = 4f,
@@ -83,7 +84,7 @@ fun ActiveAlertBanner(
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = SourdoughColors.Alert,
+                color = colors.alert,
                 shadowElevation = pulseElevation.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -100,19 +101,19 @@ fun ActiveAlertBanner(
                         Icon(
                             imageVector = Icons.Rounded.NotificationsActive,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = colors.onAlert,
                             modifier = Modifier.size(26.dp)
                         )
                         Column {
                             Text(
                                 text = title,
-                                color = Color.White,
+                                color = colors.onAlert,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
                                 text = subtitle,
-                                color = Color.White.copy(alpha = 0.92f),
+                                color = colors.onAlert.copy(alpha = 0.92f),
                                 fontSize = 14.sp
                             )
                         }
@@ -127,7 +128,7 @@ fun ActiveAlertBanner(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = SourdoughColors.Alert
+                                contentColor = colors.alert
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
@@ -150,10 +151,10 @@ fun ActiveAlertBanner(
                         OutlinedButton(
                             onClick = onSilence,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                            border = BorderStroke(1.dp, colors.onAlert.copy(alpha = 0.55f)),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White.copy(alpha = 0.16f),
-                                contentColor = Color.White
+                                containerColor = colors.onAlert.copy(alpha = 0.16f),
+                                contentColor = colors.onAlert
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier.height(46.dp)

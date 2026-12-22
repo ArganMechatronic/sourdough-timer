@@ -5,13 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
-import com.sourdough.timer.alarm.AlarmTonePlayer
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.FERMENTATION_STEPS
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TOTAL_MS
+import com.sourdough.timer.data.ThemeMode
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.Strings
 import kotlinx.coroutines.delay
@@ -25,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Calendar
-import java.util.Locale
 
 class SourdoughViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -49,9 +47,6 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     private val _canPostNotifications = MutableStateFlow(NotificationHelper.canPostNotifications(application))
     val canPostNotifications: StateFlow<Boolean> = _canPostNotifications.asStateFlow()
 
-    private val _canScheduleExactAlarms = MutableStateFlow(alarmScheduler.canScheduleExactAlarms())
-    val canScheduleExactAlarms: StateFlow<Boolean> = _canScheduleExactAlarms.asStateFlow()
-
     init {
         viewModelScope.launch {
             while (isActive) {
@@ -65,7 +60,6 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshPermissionStatus() {
         _canPostNotifications.value = NotificationHelper.canPostNotifications(app)
-        _canScheduleExactAlarms.value = alarmScheduler.canScheduleExactAlarms()
         // If exact alarm permission was just granted while running, reschedule exact alarms.
         val current = state.value
         if (current.status == TimerStatus.RUNNING) {
@@ -149,6 +143,18 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            dataStore.updateState { it.copy(themeMode = mode) }
+        }
+    }
+
+    fun cycleThemeMode() {
+        viewModelScope.launch {
+            dataStore.updateState { s -> s.copy(themeMode = s.themeMode.next()) }
+        }
+    }
+
     fun setScale(scale: Int) {
         viewModelScope.launch {
             dataStore.updateState { it.copy(scale = if (scale == 2) 2 else 1) }
@@ -220,116 +226,6 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun shiftStartEarlier(minutes: Int) {
-        val current = state.value
-        if (current.status == TimerStatus.FINISHED) return
-
-        val tr = Strings.forLang(current.lang)
-        val now = System.currentTimeMillis()
-        val shiftMs = minutes * 60_000L
-
-        viewModelScope.launch {
-            val updated = dataStore.updateState { s ->
-                val nextStatus: TimerStatus
-                val nextStart: Long
-                val nextPausedElapsed: Long
-
-                when (s.status) {
-                    TimerStatus.IDLE -> {
-                        nextStart = now - shiftMs
-                        nextPausedElapsed = shiftMs.coerceAtMost(TOTAL_MS)
-                        nextStatus = if (shiftMs >= TOTAL_MS) TimerStatus.FINISHED else TimerStatus.RUNNING
-                    }
-                    TimerStatus.RUNNING -> {
-                        val shiftedStart = (s.startTimestamp ?: now) - shiftMs
-                        val elapsed = (now - shiftedStart).coerceAtLeast(0L)
-                        nextStart = shiftedStart
-                        nextPausedElapsed = elapsed.coerceAtMost(TOTAL_MS)
-                        nextStatus = if (elapsed >= TOTAL_MS) TimerStatus.FINISHED else TimerStatus.RUNNING
-                    }
-                    TimerStatus.PAUSED -> {
-                        val newElapsed = (s.pausedElapsedMs + shiftMs).coerceAtMost(TOTAL_MS)
-                        nextStart = now - newElapsed
-                        nextPausedElapsed = newElapsed
-                        nextStatus = if (newElapsed >= TOTAL_MS) TimerStatus.FINISHED else TimerStatus.PAUSED
-                    }
-                    TimerStatus.FINISHED -> return@updateState s
-                }
-
-                val effectiveElapsed = if (nextStatus == TimerStatus.RUNNING) {
-                    (now - nextStart).coerceAtLeast(0L)
-                } else {
-                    nextPausedElapsed
-                }
-
-                // Mark already-passed steps as triggered so they don't fire retroactively
-                val passedIds = FERMENTATION_STEPS
-                    .filter { effectiveElapsed >= it.offsetMs }
-                    .map { it.id }
-                    .toSet()
-
-                s.copy(
-                    status = nextStatus,
-                    startTimestamp = nextStart,
-                    pausedElapsedMs = nextPausedElapsed,
-                    triggeredIds = s.triggeredIds + passedIds
-                )
-            }
-
-            if (updated.status == TimerStatus.RUNNING) {
-                alarmScheduler.scheduleAlarmsForState(updated, now)
-            } else {
-                alarmScheduler.cancelAllAlarms()
-            }
-            emitToast(tr.toastShifted(minutes))
-        }
-    }
-
-    fun applyCustomStartTime(hour: Int, minute: Int) {
-        val current = state.value
-        val tr = Strings.forLang(current.lang)
-        val now = System.currentTimeMillis()
-
-        val calendar = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val candidateMs = calendar.timeInMillis
-        if (candidateMs > now + 60_000L) {
-            emitToast(tr.toastFutureTime)
-            return
-        }
-
-        val elapsedMs = (now - candidateMs).coerceAtLeast(0L)
-        val passedIds = FERMENTATION_STEPS
-            .filter { elapsedMs >= it.offsetMs }
-            .map { it.id }
-            .toSet()
-        val formatted = "%02d:%02d".format(Locale.US, hour, minute)
-
-        viewModelScope.launch {
-            AlarmPlaybackService.stop(app)
-            val updated = dataStore.updateState { s ->
-                s.copy(
-                    status = if (elapsedMs >= TOTAL_MS) TimerStatus.FINISHED else TimerStatus.RUNNING,
-                    startTimestamp = candidateMs,
-                    pausedElapsedMs = elapsedMs.coerceAtMost(TOTAL_MS),
-                    triggeredIds = passedIds,
-                    activeAlertId = null
-                )
-            }
-            if (updated.status == TimerStatus.RUNNING) {
-                alarmScheduler.scheduleAlarmsForState(updated, now)
-            } else {
-                alarmScheduler.cancelAllAlarms()
-            }
-            emitToast(tr.toastTimeSet(formatted))
-        }
-    }
-
     fun toggleStepChecked(stepId: Int) {
         viewModelScope.launch {
             val current = state.value
@@ -393,32 +289,12 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun testSound() {
-        val tr = Strings.forLang(state.value.lang)
-        viewModelScope.launch {
-            if (state.value.muted) {
-                dataStore.updateState { it.copy(muted = false) }
-            }
-            AlarmTonePlayer.playTestChime(isFinal = false)
-            emitToast(tr.toastSoundTested)
-        }
-    }
-
     fun performReset() {
         val tr = Strings.forLang(state.value.lang)
         alarmScheduler.cancelAllAlarms()
         AlarmPlaybackService.stop(app)
         viewModelScope.launch {
-            dataStore.updateState { s ->
-                s.copy(
-                    status = TimerStatus.IDLE,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
-            }
+            dataStore.updateState { s -> s.afterReset() }
             emitToast(tr.toastReset)
         }
     }

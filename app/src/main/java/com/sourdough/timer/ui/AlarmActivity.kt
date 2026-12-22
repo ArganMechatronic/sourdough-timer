@@ -49,7 +49,7 @@ import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.data.findStepById
 import com.sourdough.timer.i18n.Strings
-import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTheme
 import com.sourdough.timer.ui.theme.SourdoughTimerTheme
 import kotlinx.coroutines.launch
 
@@ -68,8 +68,10 @@ class AlarmActivity : ComponentActivity() {
         )
 
         setContent {
-            SourdoughTimerTheme {
-                val state by app.dataStore.stateFlow.collectAsState(initial = SourdoughState())
+            val state by app.dataStore.stateFlow.collectAsState(initial = SourdoughState())
+
+            SourdoughTimerTheme(themeMode = state.themeMode) {
+                val colors = SourdoughTheme.colors
                 val strings = Strings.forLang(state.lang)
                 val stepId = state.activeAlertId ?: initialStepId
                 val step = findStepById(stepId)
@@ -88,7 +90,7 @@ class AlarmActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(SourdoughColors.Alert)
+                        .background(colors.alert)
                         .safeDrawingPadding()
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
@@ -102,20 +104,20 @@ class AlarmActivity : ComponentActivity() {
                             modifier = Modifier
                                 .size(92.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.2f)),
+                                .background(colors.onAlert.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsActive,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = colors.onAlert,
                                 modifier = Modifier.size(48.dp)
                             )
                         }
 
                         Text(
                             text = title,
-                            color = Color.White,
+                            color = colors.onAlert,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
@@ -124,7 +126,7 @@ class AlarmActivity : ComponentActivity() {
 
                         Text(
                             text = subtitle,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = colors.onAlert.copy(alpha = 0.92f),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center
@@ -137,7 +139,7 @@ class AlarmActivity : ComponentActivity() {
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = SourdoughColors.Alert
+                                contentColor = colors.alert
                             ),
                             contentPadding = PaddingValues(vertical = 18.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -158,10 +160,10 @@ class AlarmActivity : ComponentActivity() {
                         OutlinedButton(
                             onClick = { handleSilence(app) },
                             shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f)),
+                            border = BorderStroke(1.5.dp, colors.onAlert.copy(alpha = 0.65f)),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White.copy(alpha = 0.15f),
-                                contentColor = Color.White
+                                containerColor = colors.onAlert.copy(alpha = 0.15f),
+                                contentColor = colors.onAlert
                             ),
                             contentPadding = PaddingValues(vertical = 16.dp),
                             modifier = Modifier.fillMaxWidth()
