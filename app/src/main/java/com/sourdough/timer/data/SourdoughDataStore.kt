@@ -42,6 +42,8 @@ class SourdoughDataStore(private val context: Context) {
         val FEED_REMINDER_ENABLED = booleanPreferencesKey("feed_reminder_enabled")
         val FEED_REMINDER_HOUR = intPreferencesKey("feed_reminder_hour")
         val FEED_REMINDER_MINUTE = intPreferencesKey("feed_reminder_minute")
+        val BAKES_ENCODED = stringPreferencesKey("bakes_encoded")
+        val ACTIVE_BAKE_ID = stringPreferencesKey("active_bake_id")
     }
 
     val stateFlow: Flow<SourdoughState> = context.sourdoughDataStore.data.map { prefs ->
@@ -82,7 +84,9 @@ class SourdoughDataStore(private val context: Context) {
             muted = prefs[Keys.MUTED],
             feedReminderEnabled = prefs[Keys.FEED_REMINDER_ENABLED],
             feedReminderHour = prefs[Keys.FEED_REMINDER_HOUR],
-            feedReminderMinute = prefs[Keys.FEED_REMINDER_MINUTE]
+            feedReminderMinute = prefs[Keys.FEED_REMINDER_MINUTE],
+            bakesEncoded = prefs[Keys.BAKES_ENCODED],
+            activeBakeId = prefs[Keys.ACTIVE_BAKE_ID]
         )
     }
 
@@ -90,34 +94,36 @@ class SourdoughDataStore(private val context: Context) {
         prefs: androidx.datastore.preferences.core.MutablePreferences,
         state: SourdoughState
     ) {
-        val clampedFlour = ScalingCalculator.clampFlourGrams(state.flourGrams)
-        val clampedLoaves = ScalingCalculator.clampLoafCount(state.loafCount)
+        val active = state.activeBake
+        val clampedFlour = ScalingCalculator.clampFlourGrams(active.flourGrams)
+        val clampedLoaves = ScalingCalculator.clampLoafCount(active.loafCount)
         prefs[Keys.LANG] = state.lang.code
         prefs[Keys.ACTIVE_TAB] = state.activeTab.code
         prefs[Keys.THEME_MODE] = state.themeMode.code
+        // Mirror active bake into legacy single-bake keys for clean rollback/readability
         prefs[Keys.SCALE] = if (clampedLoaves >= 2) 2 else 1
         prefs[Keys.FLOUR_GRAMS] = clampedFlour
         prefs[Keys.LOAF_COUNT] = clampedLoaves
-        prefs[Keys.BAKE_STAGE] = state.bakeStage.code
-        prefs[Keys.OVEN_PHASE] = state.ovenPhase.code
-        if (state.fridgeStartTimestamp != null) {
-            prefs[Keys.FRIDGE_START_TIMESTAMP] = state.fridgeStartTimestamp
+        prefs[Keys.BAKE_STAGE] = active.bakeStage.code
+        prefs[Keys.OVEN_PHASE] = active.ovenPhase.code
+        if (active.fridgeStartTimestamp != null) {
+            prefs[Keys.FRIDGE_START_TIMESTAMP] = active.fridgeStartTimestamp
         } else {
             prefs.remove(Keys.FRIDGE_START_TIMESTAMP)
         }
-        prefs[Keys.ACCUMULATED_PREP_MS] = state.accumulatedPrepMs.coerceAtLeast(0L)
-        prefs[Keys.CHECKED_INGREDIENTS] = state.checkedIngredients
-        prefs[Keys.STATUS] = state.status.code
-        if (state.startTimestamp != null) {
-            prefs[Keys.START_TIMESTAMP] = state.startTimestamp
+        prefs[Keys.ACCUMULATED_PREP_MS] = active.accumulatedPrepMs.coerceAtLeast(0L)
+        prefs[Keys.CHECKED_INGREDIENTS] = active.checkedIngredients
+        prefs[Keys.STATUS] = active.status.code
+        if (active.startTimestamp != null) {
+            prefs[Keys.START_TIMESTAMP] = active.startTimestamp
         } else {
             prefs.remove(Keys.START_TIMESTAMP)
         }
-        prefs[Keys.PAUSED_ELAPSED_MS] = state.pausedElapsedMs.coerceAtLeast(0L)
-        prefs[Keys.CHECKED_IDS] = state.checkedIds.map { it.toString() }.toSet()
-        prefs[Keys.TRIGGERED_IDS] = state.triggeredIds.map { it.toString() }.toSet()
-        if (state.activeAlertId != null) {
-            prefs[Keys.ACTIVE_ALERT_ID] = state.activeAlertId
+        prefs[Keys.PAUSED_ELAPSED_MS] = active.pausedElapsedMs.coerceAtLeast(0L)
+        prefs[Keys.CHECKED_IDS] = active.checkedIds.map { it.toString() }.toSet()
+        prefs[Keys.TRIGGERED_IDS] = active.triggeredIds.map { it.toString() }.toSet()
+        if (active.activeAlertId != null) {
+            prefs[Keys.ACTIVE_ALERT_ID] = active.activeAlertId
         } else {
             prefs.remove(Keys.ACTIVE_ALERT_ID)
         }
@@ -125,6 +131,8 @@ class SourdoughDataStore(private val context: Context) {
         prefs[Keys.FEED_REMINDER_ENABLED] = state.feedReminderEnabled
         prefs[Keys.FEED_REMINDER_HOUR] = state.feedReminderHour.coerceIn(0, 23)
         prefs[Keys.FEED_REMINDER_MINUTE] = state.feedReminderMinute.coerceIn(0, 59)
+        prefs[Keys.BAKES_ENCODED] = BakeSessionCodec.encode(state.safeBakes)
+        prefs[Keys.ACTIVE_BAKE_ID] = active.id
     }
 
     internal companion object {
@@ -149,39 +157,59 @@ class SourdoughDataStore(private val context: Context) {
             bakeStageCode: String? = null,
             ovenPhaseCode: String? = null,
             rawFridgeStart: Long? = null,
-            accumulatedPrepMs: Long? = null
+            accumulatedPrepMs: Long? = null,
+            bakesEncoded: String? = null,
+            activeBakeId: String? = null
         ): SourdoughState {
-            val (resolvedFlour, resolvedLoaves) = resolveFlourAndLoaves(
-                rawFlourGrams = flourGrams,
-                rawLegacyScale = scale,
-                rawLoafCount = loafCount
-            )
+            val decodedBakes = BakeSessionCodec.decode(bakesEncoded)
+            val resolvedBakes = if (decodedBakes.isNotEmpty()) {
+                decodedBakes
+            } else {
+                val (resolvedFlour, resolvedLoaves) = resolveFlourAndLoaves(
+                    rawFlourGrams = flourGrams,
+                    rawLegacyScale = scale,
+                    rawLoafCount = loafCount
+                )
+                listOf(
+                    BakeSession(
+                        id = BakeSession.DEFAULT_BAKE_ID,
+                        slot = 0,
+                        flourGrams = resolvedFlour,
+                        loafCount = resolvedLoaves,
+                        bakeStage = BakeStage.fromCode(bakeStageCode),
+                        ovenPhase = OvenPhase.fromCode(ovenPhaseCode),
+                        fridgeStartTimestamp = if (rawFridgeStart != null && rawFridgeStart > 0L) rawFridgeStart else null,
+                        accumulatedPrepMs = (accumulatedPrepMs ?: 0L).coerceAtLeast(0L),
+                        checkedIngredients = checkedIngredients ?: emptySet(),
+                        status = TimerStatus.fromCode(statusCode),
+                        startTimestamp = if (rawStart != null && rawStart > 0L) rawStart else null,
+                        pausedElapsedMs = (pausedElapsedMs ?: 0L).coerceAtLeast(0L),
+                        checkedIds = (checkedIds ?: emptySet())
+                            .mapNotNull { it.toIntOrNull() }
+                            .toSet(),
+                        triggeredIds = (triggeredIds ?: emptySet())
+                            .mapNotNull { it.toIntOrNull() }
+                            .toSet(),
+                        activeAlertId = if (rawActiveAlert != null && rawActiveAlert > 0) rawActiveAlert else null
+                    )
+                )
+            }
+            val resolvedActiveId = if (activeBakeId != null && resolvedBakes.any { it.id == activeBakeId }) {
+                activeBakeId
+            } else {
+                resolvedBakes.first().id
+            }
+
             return SourdoughState(
                 lang = AppLanguage.fromCode(langCode),
                 activeTab = AppTab.fromCode(activeTabCode),
                 themeMode = ThemeMode.fromCode(themeModeCode),
-                scale = if (resolvedLoaves >= 2) 2 else 1,
-                flourGrams = resolvedFlour,
-                loafCount = resolvedLoaves,
-                bakeStage = BakeStage.fromCode(bakeStageCode),
-                ovenPhase = OvenPhase.fromCode(ovenPhaseCode),
-                fridgeStartTimestamp = if (rawFridgeStart != null && rawFridgeStart > 0L) rawFridgeStart else null,
-                accumulatedPrepMs = (accumulatedPrepMs ?: 0L).coerceAtLeast(0L),
-                checkedIngredients = checkedIngredients ?: emptySet(),
-                status = TimerStatus.fromCode(statusCode),
-                startTimestamp = if (rawStart != null && rawStart > 0L) rawStart else null,
-                pausedElapsedMs = (pausedElapsedMs ?: 0L).coerceAtLeast(0L),
-                checkedIds = (checkedIds ?: emptySet())
-                    .mapNotNull { it.toIntOrNull() }
-                    .toSet(),
-                triggeredIds = (triggeredIds ?: emptySet())
-                    .mapNotNull { it.toIntOrNull() }
-                    .toSet(),
-                activeAlertId = if (rawActiveAlert != null && rawActiveAlert > 0) rawActiveAlert else null,
                 muted = muted ?: false,
                 feedReminderEnabled = feedReminderEnabled ?: true,
                 feedReminderHour = (feedReminderHour ?: 9).coerceIn(0, 23),
-                feedReminderMinute = (feedReminderMinute ?: 0).coerceIn(0, 59)
+                feedReminderMinute = (feedReminderMinute ?: 0).coerceIn(0, 59),
+                bakes = resolvedBakes,
+                activeBakeId = resolvedActiveId
             )
         }
 

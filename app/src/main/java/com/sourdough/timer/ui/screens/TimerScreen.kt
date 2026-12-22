@@ -24,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.FermentationStep
 import com.sourdough.timer.data.OvenPhase
@@ -76,6 +79,9 @@ fun TimerScreen(
     state: SourdoughState,
     nowMs: Long,
     strings: AppStrings,
+    onSelectBake: (String) -> Unit,
+    onAddBake: () -> Unit,
+    onRequestRemoveBake: (BakeSession) -> Unit,
     onFlourGramsSelected: (Int) -> Unit,
     onAdjustFlourGrams: (Int) -> Unit,
     onLoafCountSelected: (Int) -> Unit,
@@ -93,9 +99,10 @@ fun TimerScreen(
     onUnmuteSound: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var viewedStage by remember { mutableStateOf(state.bakeStage) }
-    LaunchedEffect(state.bakeStage) {
-        viewedStage = state.bakeStage
+    val activeBake = state.activeBake
+    var viewedStage by remember(activeBake.id) { mutableStateOf(activeBake.bakeStage) }
+    LaunchedEffect(activeBake.id, activeBake.bakeStage) {
+        viewedStage = activeBake.bakeStage
     }
 
     val timings = remember(state.flourGrams, state.loafCount) {
@@ -122,8 +129,19 @@ fun TimerScreen(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        BakeSwitcherBar(
+            bakes = state.safeBakes,
+            activeBakeId = activeBake.id,
+            lang = state.lang,
+            nowMs = nowMs,
+            strings = strings,
+            onSelectBake = onSelectBake,
+            onAddBake = onAddBake,
+            onRemoveBake = onRequestRemoveBake
+        )
+
         BakeStageStepper(
             activeStage = state.bakeStage,
             viewedStage = viewedStage,
@@ -289,6 +307,189 @@ private fun stageShortLabel(stage: BakeStage, strings: AppStrings): String = whe
     BakeStage.BAKING -> strings.stageBakeShort
     BakeStage.COOLING -> strings.stageCoolShort
     BakeStage.COMPLETED -> strings.stageDoneShort
+}
+
+@Composable
+private fun BakeSwitcherBar(
+    bakes: List<BakeSession>,
+    activeBakeId: String,
+    lang: com.sourdough.timer.data.AppLanguage,
+    nowMs: Long,
+    strings: AppStrings,
+    onSelectBake: (String) -> Unit,
+    onAddBake: () -> Unit,
+    onRemoveBake: (BakeSession) -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val scrollState = rememberScrollState()
+    val showRemove = bakes.size > 1
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        bakes.forEachIndexed { idx, bake ->
+            val isSelected = bake.id == activeBakeId
+            val isOvertime = bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.FINISHED
+            val hasAlert = bake.activeAlertId != null || isOvertime
+
+            val dotColor = when {
+                hasAlert -> colors.alert
+                bake.bakeStage == BakeStage.COMPLETED -> colors.success
+                bake.bakeStage == BakeStage.COLD_PROOF -> colors.infoText
+                bake.status == TimerStatus.RUNNING -> colors.accent
+                else -> colors.textMuted
+            }
+            val bgColor = when {
+                hasAlert -> colors.alertSoft
+                isSelected -> colors.accentSoft
+                else -> colors.surface
+            }
+            val borderColor = when {
+                hasAlert -> colors.alertBorder
+                isSelected -> colors.accentBorder
+                else -> colors.border
+            }
+
+            val liveSnippet = bakeChipLiveStatus(bake, nowMs, strings)
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = bgColor,
+                border = BorderStroke(if (isSelected || hasAlert) 1.5.dp else 1.dp, borderColor),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectBake(bake.id) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 10.dp,
+                        end = if (showRemove && isSelected) 6.dp else 10.dp,
+                        top = 7.dp,
+                        bottom = 7.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Column {
+                        Text(
+                            text = bake.displayName(lang, fallbackIndex = idx + 1),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                            ),
+                            color = colors.text,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${bake.flourGrams}g • $liveSnippet",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (hasAlert) colors.alert else colors.textMuted,
+                            maxLines = 1
+                        )
+                    }
+                    if (showRemove && isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable { onRemoveBake(bake) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.removeBakeConfirm,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bakes.size < BakeSession.MAX_CONCURRENT_BAKES) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.surfaceWarm,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onAddBake)
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = if (bakes.size == 1) 12.dp else 10.dp,
+                        vertical = 12.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = strings.addBakeBtn,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    if (bakes.size == 1) {
+                        Text(
+                            text = strings.addBakeBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.text
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun bakeChipLiveStatus(
+    bake: BakeSession,
+    nowMs: Long,
+    strings: AppStrings
+): String {
+    val label = stageShortLabel(bake.bakeStage, strings)
+    return when (bake.bakeStage) {
+        BakeStage.COLD_PROOF -> {
+            val totalMin = (bake.fridgeElapsedMs(nowMs) / 60_000L).coerceAtLeast(0L)
+            val h = totalMin / 60
+            val m = totalMin % 60
+            "$label ${h}h%02d".format(java.util.Locale.US, m)
+        }
+        BakeStage.BAKING -> when (bake.status) {
+            TimerStatus.RUNNING -> {
+                val timings = bake.currentTimings()
+                val elapsed = bake.currentStageElapsedMs(nowMs)
+                val phase = bake.currentOvenPhase(nowMs)
+                val rem = (timings.ovenPhaseEndOffsetMs(phase) - elapsed).coerceAtLeast(0L)
+                "$label ${TimeFormatting.formatMMSS(rem)}"
+            }
+            TimerStatus.FINISHED -> "+${TimeFormatting.formatMMSS(bake.ovenOvertimeMs(nowMs))}"
+            else -> label
+        }
+        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.COOLING -> {
+            if (bake.status == TimerStatus.RUNNING) {
+                val dur = bake.currentStageDurationMs()
+                val rem = (dur - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
+                "$label ${TimeFormatting.formatMMSS(rem)}"
+            } else {
+                label
+            }
+        }
+        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> label
+    }
 }
 
 @Composable

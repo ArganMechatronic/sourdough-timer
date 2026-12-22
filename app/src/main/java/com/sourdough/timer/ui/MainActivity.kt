@@ -1,6 +1,7 @@
 package com.sourdough.timer.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sourdough.timer.alarm.NotificationHelper
+import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
@@ -63,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleBakeIntent(intent)
 
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
@@ -90,9 +94,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleBakeIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionStatus()
+    }
+
+    private fun handleBakeIntent(intent: Intent?) {
+        val bakeId = intent?.getStringExtra(NotificationHelper.EXTRA_BAKE_ID)
+        if (!bakeId.isNullOrBlank()) {
+            viewModel.selectBake(bakeId)
+        }
     }
 }
 
@@ -108,6 +124,7 @@ private fun SourdoughAppRoot(
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
     var showResetDialog by remember { mutableStateOf(false) }
+    var bakeToRemove by remember { mutableStateOf<BakeSession?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -159,7 +176,7 @@ private fun SourdoughAppRoot(
                     .fillMaxWidth()
                     .widthIn(max = 700.dp)
                     .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AppHeader(
                     strings = strings,
@@ -175,21 +192,38 @@ private fun SourdoughAppRoot(
                     onUpdateFeedReminder = viewModel::updateFeedReminder
                 )
 
-                val activeTarget = state.activeAlertId?.let { resolveAlarmTarget(it, state) }
+                // Show alert banner for whichever bake is currently ringing (preferring active bake)
+                val alertingBake = state.activeBake.takeIf { it.activeAlertId != null }
+                    ?: state.firstAlertingBake()
+                val activeTarget = alertingBake?.activeAlertId?.let { resolveAlarmTarget(it, alertingBake) }
                 ActiveAlertBanner(
                     activeTarget = activeTarget,
-                    baseStartTs = state.effectiveStartTimestamp(nowMs),
-                    timings = state.currentTimings(),
+                    baseStartTs = alertingBake?.effectiveStartTimestamp(nowMs) ?: nowMs,
+                    timings = alertingBake?.currentTimings() ?: state.currentTimings(),
                     lang = state.lang,
                     strings = strings,
-                    onAcknowledge = viewModel::acknowledgeActiveAlert,
-                    onSilence = viewModel::silenceActiveAlert
+                    bakeName = if (alertingBake != null && state.safeBakes.size > 1) {
+                        alertingBake.displayName(state.lang)
+                    } else {
+                        null
+                    },
+                    onAcknowledge = { viewModel.acknowledgeActiveAlert(alertingBake?.id) },
+                    onSilence = { viewModel.silenceActiveAlert(alertingBake?.id) }
                 )
 
                 TimerScreen(
                     state = state,
                     nowMs = nowMs,
                     strings = strings,
+                    onSelectBake = viewModel::selectBake,
+                    onAddBake = viewModel::addNewBake,
+                    onRequestRemoveBake = { bake ->
+                        if (bake.isInProgress()) {
+                            bakeToRemove = bake
+                        } else {
+                            viewModel.removeBake(bake.id)
+                        }
+                    },
                     onFlourGramsSelected = viewModel::setFlourGrams,
                     onAdjustFlourGrams = viewModel::adjustFlourGrams,
                     onLoafCountSelected = viewModel::setLoafCount,
@@ -260,6 +294,54 @@ private fun SourdoughAppRoot(
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) {
+                    Text(
+                        text = strings.cancelBtn,
+                        color = colors.textMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
+    }
+
+    val pendingRemove = bakeToRemove
+    if (pendingRemove != null) {
+        AlertDialog(
+            onDismissRequest = { bakeToRemove = null },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    text = strings.removeBakeTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.text
+                )
+            },
+            text = {
+                Text(
+                    text = strings.removeBakeDesc(pendingRemove.displayName(state.lang)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        bakeToRemove = null
+                        viewModel.removeBake(pendingRemove.id)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.alert,
+                        contentColor = colors.onAlert
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(strings.removeBakeConfirm, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bakeToRemove = null }) {
                     Text(
                         text = strings.cancelBtn,
                         color = colors.textMuted,

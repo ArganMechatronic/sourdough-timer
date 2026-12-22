@@ -408,11 +408,11 @@ class AcceptanceR1R2R3Test {
         assertTrue(ovenOvertime.stopsTimerOnTrigger)
         assertTrue(ovenOvertime.isOvenSafetyAlarm)
 
-        val stBulk = state600.copy(bakeStage = BakeStage.BULK_FERMENTATION)
-        val stShape1 = state600.copy(bakeStage = BakeStage.FIRST_SHAPING)
-        val stShape2 = state600.copy(bakeStage = BakeStage.SECOND_SHAPING)
-        val stFridge = state600.copy(bakeStage = BakeStage.COLD_PROOF)
-        val stOvenOpen = state600.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.OPEN)
+        val stBulk = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BULK_FERMENTATION) }
+        val stShape1 = state600.updateActiveBake { it.copy(bakeStage = BakeStage.FIRST_SHAPING) }
+        val stShape2 = state600.updateActiveBake { it.copy(bakeStage = BakeStage.SECOND_SHAPING) }
+        val stFridge = state600.updateActiveBake { it.copy(bakeStage = BakeStage.COLD_PROOF) }
+        val stOvenOpen = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.OPEN) }
 
         assertTrue(isTargetValidForState(bulk1, stBulk))
         assertFalse(isTargetValidForState(shape1, stBulk))

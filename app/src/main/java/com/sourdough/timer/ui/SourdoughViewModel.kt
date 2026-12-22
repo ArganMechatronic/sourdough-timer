@@ -10,6 +10,7 @@ import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScalingCalculator
@@ -65,11 +66,8 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshPermissionStatus() {
         _canPostNotifications.value = NotificationHelper.canPostNotifications(app)
-        // If exact alarm permission was just granted while running, reschedule exact alarms.
         val current = state.value
-        if (current.status == TimerStatus.RUNNING) {
-            alarmScheduler.scheduleAlarmsForState(current)
-        }
+        alarmScheduler.rescheduleAllBakes(current)
         if (current.feedReminderEnabled) {
             alarmScheduler.scheduleFeedReminder(current)
         }
@@ -84,123 +82,143 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun checkForegroundTriggers(now: Long) {
         val current = state.value
-        val startTs = current.startTimestamp ?: return
+        for (bake in current.safeBakes) {
+            checkForegroundTriggersForBake(current, bake, now)
+        }
+    }
+
+    private suspend fun checkForegroundTriggersForBake(
+        snapshot: SourdoughState,
+        bake: BakeSession,
+        now: Long
+    ) {
+        val startTs = bake.startTimestamp ?: return
 
         // Safety overtime alarm check after oven baking completes while bread is still unconfirmed
-        if (current.bakeStage == BakeStage.BAKING && current.status == TimerStatus.FINISHED) {
-            val timings = current.currentTimings()
+        if (bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.FINISHED) {
+            val timings = bake.currentTimings()
             val overtimeId = BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
-            val overtimeTriggerAt = startTs + timings.totalBakingDurationMs + BakeAlarmTarget.OVEN_OVERTIME_DELAY_MS
+            val overtimeTriggerAt =
+                startTs + timings.totalBakingDurationMs + BakeAlarmTarget.OVEN_OVERTIME_DELAY_MS
             if (now >= overtimeTriggerAt &&
-                BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in current.checkedIds &&
-                overtimeId !in current.checkedIds &&
-                overtimeId !in current.triggeredIds
+                BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in bake.checkedIds &&
+                overtimeId !in bake.checkedIds &&
+                overtimeId !in bake.triggeredIds
             ) {
                 val updated = dataStore.updateState { s ->
-                    if (s.bakeStage != BakeStage.BAKING ||
-                        BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN in s.checkedIds ||
-                        overtimeId in s.triggeredIds
-                    ) {
-                        return@updateState s
+                    s.updateBake(bake.id) { b ->
+                        if (b.bakeStage != BakeStage.BAKING ||
+                            BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN in b.checkedIds ||
+                            overtimeId in b.triggeredIds
+                        ) {
+                            return@updateBake b
+                        }
+                        b.copy(
+                            triggeredIds = b.triggeredIds + overtimeId,
+                            activeAlertId = overtimeId
+                        )
                     }
-                    s.copy(
-                        triggeredIds = s.triggeredIds + overtimeId,
-                        activeAlertId = overtimeId
-                    )
                 }
-                val target = resolveAlarmTarget(overtimeId, updated) ?: return
-                fireAlarmForTarget(target, overtimeTriggerAt, updated)
+                val updatedBake = updated.findBake(bake.id) ?: return
+                val target = resolveAlarmTarget(overtimeId, updatedBake) ?: return
+                fireAlarmForTarget(target, overtimeTriggerAt, updated, updatedBake)
                 syncOngoingBakeNotification(updated, now)
             }
             return
         }
 
-        if (current.status != TimerStatus.RUNNING) return
+        if (bake.status != TimerStatus.RUNNING) return
 
-        when (current.bakeStage) {
+        when (bake.bakeStage) {
             BakeStage.BULK_FERMENTATION -> {
-                val steps = ScalingCalculator.scaledBulkSteps(current.flourGrams, current.loafCount)
+                val steps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 val stageDurationMs = ScalingCalculator.scaledBulkDurationMs(
-                    current.flourGrams,
-                    current.loafCount
+                    bake.flourGrams,
+                    bake.loafCount
                 )
-                val elapsed = current.currentStageElapsedMs(now)
+                val elapsed = bake.currentStageElapsedMs(now)
                 val newlyDue = steps.filter { step ->
-                    elapsed >= step.offsetMs && step.id !in current.triggeredIds
+                    elapsed >= step.offsetMs && step.id !in bake.triggeredIds
                 }
 
                 if (newlyDue.isEmpty() && elapsed < stageDurationMs) return
 
                 val latestDue = newlyDue.lastOrNull()
                 val updated = dataStore.updateState { s ->
-                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.BULK_FERMENTATION) {
-                        return@updateState s
-                    }
-                    val newTriggered = s.triggeredIds + newlyDue.map { it.id }
-                    val nextAlertId = if (latestDue != null && latestDue.id !in s.checkedIds) {
-                        latestDue.id
-                    } else {
-                        s.activeAlertId
-                    }
-                    if (elapsed >= stageDurationMs) {
-                        s.copy(
-                            status = TimerStatus.FINISHED,
-                            pausedElapsedMs = stageDurationMs,
-                            triggeredIds = newTriggered,
-                            activeAlertId = nextAlertId
-                        )
-                    } else {
-                        s.copy(
-                            triggeredIds = newTriggered,
-                            activeAlertId = nextAlertId
-                        )
+                    s.updateBake(bake.id) { b ->
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.BULK_FERMENTATION) {
+                            return@updateBake b
+                        }
+                        val newTriggered = b.triggeredIds + newlyDue.map { it.id }
+                        val nextAlertId = if (latestDue != null && latestDue.id !in b.checkedIds) {
+                            latestDue.id
+                        } else {
+                            b.activeAlertId
+                        }
+                        if (elapsed >= stageDurationMs) {
+                            b.copy(
+                                status = TimerStatus.FINISHED,
+                                pausedElapsedMs = stageDurationMs,
+                                triggeredIds = newTriggered,
+                                activeAlertId = nextAlertId
+                            )
+                        } else {
+                            b.copy(
+                                triggeredIds = newTriggered,
+                                activeAlertId = nextAlertId
+                            )
+                        }
                     }
                 }
 
-                if (latestDue != null && latestDue.id !in current.checkedIds) {
+                val updatedBake = updated.findBake(bake.id) ?: return
+                if (latestDue != null && latestDue.id !in bake.checkedIds) {
                     val target = BakeAlarmTarget.BulkStepTarget(latestDue)
-                    val scheduledAt = (updated.startTimestamp ?: now) + latestDue.offsetMs
-                    fireAlarmForTarget(target, scheduledAt, updated)
+                    val scheduledAt = (updatedBake.startTimestamp ?: now) + latestDue.offsetMs
+                    fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
                 syncOngoingBakeNotification(updated, now)
             }
 
             BakeStage.FIRST_SHAPING -> {
-                val stageDurationMs = activeStageDurationMs(current)
-                val elapsed = current.currentStageElapsedMs(now)
+                val stageDurationMs = activeStageDurationMs(bake)
+                val elapsed = bake.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
 
                 val targetId = BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
-                if (targetId in current.triggeredIds) return
+                if (targetId in bake.triggeredIds) return
 
                 val updated = dataStore.updateState { s ->
-                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.FIRST_SHAPING) {
-                        return@updateState s
+                    s.updateBake(bake.id) { b ->
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.FIRST_SHAPING) {
+                            return@updateBake b
+                        }
+                        val nextAlertId = if (targetId !in b.checkedIds) targetId else b.activeAlertId
+                        b.copy(
+                            status = TimerStatus.FINISHED,
+                            pausedElapsedMs = stageDurationMs,
+                            triggeredIds = b.triggeredIds + targetId,
+                            activeAlertId = nextAlertId
+                        )
                     }
-                    val nextAlertId = if (targetId !in s.checkedIds) targetId else s.activeAlertId
-                    s.copy(
-                        status = TimerStatus.FINISHED,
-                        pausedElapsedMs = stageDurationMs,
-                        triggeredIds = s.triggeredIds + targetId,
-                        activeAlertId = nextAlertId
-                    )
                 }
 
-                if (targetId !in current.checkedIds) {
-                    val target = resolveAlarmTarget(targetId, updated) ?: return
-                    val scheduledAt = (updated.startTimestamp ?: now) + stageDurationMs
-                    fireAlarmForTarget(target, scheduledAt, updated)
+                val updatedBake = updated.findBake(bake.id) ?: return
+                if (targetId !in bake.checkedIds) {
+                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
+                    fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
                 syncOngoingBakeNotification(updated, now)
             }
 
             BakeStage.BAKING -> {
-                val timings = current.currentTimings()
+                val timings = bake.currentTimings()
                 val stageDurationMs = timings.totalBakingDurationMs
-                val elapsed = current.currentStageElapsedMs(now)
+                val elapsed = bake.currentStageElapsedMs(now)
                 val newlyDuePhases = OvenPhase.entries.filter { phase ->
                     val targetId = BakeAlarmTarget.phaseTargetId(phase)
-                    elapsed >= timings.ovenPhaseEndOffsetMs(phase) && targetId !in current.triggeredIds
+                    elapsed >= timings.ovenPhaseEndOffsetMs(phase) && targetId !in bake.triggeredIds
                 }
 
                 if (newlyDuePhases.isEmpty() && elapsed < stageDurationMs) return
@@ -210,66 +228,73 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 val livePhase = timings.ovenPhaseAtElapsedMs(elapsed)
 
                 val updated = dataStore.updateState { s ->
-                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.BAKING) {
-                        return@updateState s
-                    }
-                    val newTriggered = s.triggeredIds + newlyDuePhases.map { BakeAlarmTarget.phaseTargetId(it) }
-                    val nextAlertId = if (latestTargetId != null && latestTargetId !in s.checkedIds) {
-                        latestTargetId
-                    } else {
-                        s.activeAlertId
-                    }
-                    if (elapsed >= stageDurationMs) {
-                        s.copy(
-                            ovenPhase = OvenPhase.UPSIDE_DOWN,
-                            status = TimerStatus.FINISHED,
-                            pausedElapsedMs = stageDurationMs,
-                            triggeredIds = newTriggered,
-                            activeAlertId = nextAlertId
-                        )
-                    } else {
-                        // Automatically advance ovenPhase while staying RUNNING
-                        s.copy(
-                            ovenPhase = livePhase,
-                            triggeredIds = newTriggered,
-                            activeAlertId = nextAlertId
-                        )
+                    s.updateBake(bake.id) { b ->
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.BAKING) {
+                            return@updateBake b
+                        }
+                        val newTriggered =
+                            b.triggeredIds + newlyDuePhases.map { BakeAlarmTarget.phaseTargetId(it) }
+                        val nextAlertId = if (latestTargetId != null && latestTargetId !in b.checkedIds) {
+                            latestTargetId
+                        } else {
+                            b.activeAlertId
+                        }
+                        if (elapsed >= stageDurationMs) {
+                            b.copy(
+                                ovenPhase = OvenPhase.UPSIDE_DOWN,
+                                status = TimerStatus.FINISHED,
+                                pausedElapsedMs = stageDurationMs,
+                                triggeredIds = newTriggered,
+                                activeAlertId = nextAlertId
+                            )
+                        } else {
+                            b.copy(
+                                ovenPhase = livePhase,
+                                triggeredIds = newTriggered,
+                                activeAlertId = nextAlertId
+                            )
+                        }
                     }
                 }
 
-                if (latestPhase != null && latestTargetId != null && latestTargetId !in current.checkedIds) {
-                    val target = resolveAlarmTarget(latestTargetId, updated) ?: return
-                    val scheduledAt = (updated.startTimestamp ?: now) + timings.ovenPhaseEndOffsetMs(latestPhase)
-                    fireAlarmForTarget(target, scheduledAt, updated)
+                val updatedBake = updated.findBake(bake.id) ?: return
+                if (latestPhase != null && latestTargetId != null && latestTargetId !in bake.checkedIds) {
+                    val target = resolveAlarmTarget(latestTargetId, updatedBake) ?: return
+                    val scheduledAt =
+                        (updatedBake.startTimestamp ?: now) + timings.ovenPhaseEndOffsetMs(latestPhase)
+                    fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
                 syncOngoingBakeNotification(updated, now)
             }
 
             BakeStage.COOLING -> {
-                val stageDurationMs = activeStageDurationMs(current)
-                val elapsed = current.currentStageElapsedMs(now)
+                val stageDurationMs = activeStageDurationMs(bake)
+                val elapsed = bake.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
 
                 val targetId = BakeAlarmTarget.TARGET_ID_COOLING
-                if (targetId in current.triggeredIds) return
+                if (targetId in bake.triggeredIds) return
 
                 val updated = dataStore.updateState { s ->
-                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.COOLING) {
-                        return@updateState s
+                    s.updateBake(bake.id) { b ->
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.COOLING) {
+                            return@updateBake b
+                        }
+                        val nextAlertId = if (targetId !in b.checkedIds) targetId else b.activeAlertId
+                        b.copy(
+                            status = TimerStatus.FINISHED,
+                            pausedElapsedMs = stageDurationMs,
+                            triggeredIds = b.triggeredIds + targetId,
+                            activeAlertId = nextAlertId
+                        )
                     }
-                    val nextAlertId = if (targetId !in s.checkedIds) targetId else s.activeAlertId
-                    s.copy(
-                        status = TimerStatus.FINISHED,
-                        pausedElapsedMs = stageDurationMs,
-                        triggeredIds = s.triggeredIds + targetId,
-                        activeAlertId = nextAlertId
-                    )
                 }
 
-                if (targetId !in current.checkedIds) {
-                    val target = resolveAlarmTarget(targetId, updated) ?: return
-                    val scheduledAt = (updated.startTimestamp ?: now) + stageDurationMs
-                    fireAlarmForTarget(target, scheduledAt, updated)
+                val updatedBake = updated.findBake(bake.id) ?: return
+                if (targetId !in bake.checkedIds) {
+                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
+                    fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
                 syncOngoingBakeNotification(updated, now)
             }
@@ -284,8 +309,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     private fun fireAlarmForTarget(
         target: BakeAlarmTarget,
         scheduledAtMs: Long,
-        state: SourdoughState
+        state: SourdoughState,
+        bake: BakeSession
     ) {
+        val bakeName = if (state.safeBakes.size > 1) bake.displayName(state.lang) else null
         try {
             AlarmPlaybackService.start(
                 context = app,
@@ -293,8 +320,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 scheduledAtMs = scheduledAtMs,
                 muted = state.muted,
                 lang = state.lang,
-                flourGrams = state.flourGrams,
-                loafCount = state.loafCount
+                flourGrams = bake.flourGrams,
+                loafCount = bake.loafCount,
+                bakeId = bake.id,
+                bakeName = bakeName
             )
         } catch (_: Exception) {
             NotificationHelper.showFallbackNotification(
@@ -302,10 +331,97 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 target = target,
                 scheduledAtMs = scheduledAtMs,
                 lang = state.lang,
-                muted = state.muted
+                muted = state.muted,
+                bakeId = bake.id,
+                bakeName = bakeName
             )
         }
     }
+
+    // ---------------------------------------------------------------------
+    // Multi-bake management
+    // ---------------------------------------------------------------------
+
+    fun selectBake(bakeId: String) {
+        if (state.value.safeBakes.none { it.id == bakeId }) return
+        viewModelScope.launch {
+            dataStore.updateState { s ->
+                if (s.safeBakes.any { it.id == bakeId }) {
+                    s.copy(activeBakeId = bakeId)
+                } else {
+                    s
+                }
+            }
+        }
+    }
+
+    fun addNewBake() {
+        val current = state.value
+        val tr = Strings.forLang(current.lang)
+        if (current.safeBakes.size >= BakeSession.MAX_CONCURRENT_BAKES) {
+            emitToast(tr.toastMaxBakes)
+            return
+        }
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            var createdName = ""
+            val updated = dataStore.updateState { s ->
+                val list = s.safeBakes
+                if (list.size >= BakeSession.MAX_CONCURRENT_BAKES) return@updateState s
+                val nextSlot = BakeSession.allocateNextSlot(list)
+                val newId = "bake-${nextSlot + 1}-$now"
+                val newBake = BakeSession(
+                    id = newId,
+                    slot = nextSlot,
+                    createdAtMs = now,
+                    flourGrams = s.activeBake.flourGrams,
+                    loafCount = s.activeBake.loafCount,
+                    bakeStage = BakeStage.PREPARATION
+                )
+                createdName = newBake.displayName(s.lang, fallbackIndex = nextSlot + 1)
+                s.copy(
+                    bakes = list + newBake,
+                    activeBakeId = newId
+                )
+            }
+            if (createdName.isNotEmpty()) {
+                syncOngoingBakeNotification(updated, now)
+                emitToast(tr.toastBakeAdded(createdName))
+            }
+        }
+    }
+
+    fun removeBake(bakeId: String) {
+        val current = state.value
+        val list = current.safeBakes
+        if (list.size <= 1) return
+        val targetBake = list.firstOrNull { it.id == bakeId } ?: return
+        val tr = Strings.forLang(current.lang)
+        val removedName = targetBake.displayName(current.lang)
+
+        alarmScheduler.cancelBakeAlarms(targetBake.slot)
+        if (targetBake.activeAlertId != null) {
+            AlarmPlaybackService.stop(app)
+        }
+
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                val remaining = s.safeBakes.filterNot { it.id == bakeId }
+                if (remaining.isEmpty()) return@updateState s
+                val nextActive = if (s.activeBakeId == bakeId) remaining.first().id else s.activeBakeId
+                s.copy(
+                    bakes = remaining,
+                    activeBakeId = nextActive
+                )
+            }
+            syncOngoingBakeNotification(updated)
+            emitToast(tr.toastBakeRemoved(removedName))
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Global settings
+    // ---------------------------------------------------------------------
 
     fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch {
@@ -333,22 +449,24 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Active-bake actions (scoped cleanly to activeBakeId)
+    // ---------------------------------------------------------------------
+
     fun setScale(scale: Int) {
         val loaves = if (scale == 2) 2 else 1
         setFlourAndLoaves(500 * loaves, loaves)
     }
 
     fun setFlourGrams(grams: Int) {
-        val current = state.value
-        if (current.isScalingLocked()) return
+        if (state.value.isScalingLocked()) return
         val clamped = ScalingCalculator.clampFlourGrams(grams)
         viewModelScope.launch {
             dataStore.updateState { s ->
-                if (s.isScalingLocked()) return@updateState s
-                s.copy(
-                    flourGrams = clamped,
-                    scale = if (s.loafCount >= 2) 2 else 1
-                )
+                s.updateActiveBake { b ->
+                    if (b.isScalingLocked()) return@updateActiveBake b
+                    b.copy(flourGrams = clamped)
+                }
             }
         }
     }
@@ -358,16 +476,14 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setLoafCount(count: Int) {
-        val current = state.value
-        if (current.isScalingLocked()) return
+        if (state.value.isScalingLocked()) return
         val clamped = ScalingCalculator.clampLoafCount(count)
         viewModelScope.launch {
             dataStore.updateState { s ->
-                if (s.isScalingLocked()) return@updateState s
-                s.copy(
-                    loafCount = clamped,
-                    scale = if (clamped >= 2) 2 else 1
-                )
+                s.updateActiveBake { b ->
+                    if (b.isScalingLocked()) return@updateActiveBake b
+                    b.copy(loafCount = clamped)
+                }
             }
         }
     }
@@ -378,12 +494,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val clampedLoaves = ScalingCalculator.clampLoafCount(loafCount)
         viewModelScope.launch {
             dataStore.updateState { s ->
-                if (s.isScalingLocked()) return@updateState s
-                s.copy(
-                    flourGrams = clampedFlour,
-                    loafCount = clampedLoaves,
-                    scale = if (clampedLoaves >= 2) 2 else 1
-                )
+                s.updateActiveBake { b ->
+                    if (b.isScalingLocked()) return@updateActiveBake b
+                    b.copy(flourGrams = clampedFlour, loafCount = clampedLoaves)
+                }
             }
         }
     }
@@ -391,36 +505,42 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleIngredient(ingredientId: String) {
         viewModelScope.launch {
             dataStore.updateState { s ->
-                val updated = if (ingredientId in s.checkedIngredients) {
-                    s.checkedIngredients - ingredientId
-                } else {
-                    s.checkedIngredients + ingredientId
+                s.updateActiveBake { b ->
+                    val updated = if (ingredientId in b.checkedIngredients) {
+                        b.checkedIngredients - ingredientId
+                    } else {
+                        b.checkedIngredients + ingredientId
+                    }
+                    b.copy(checkedIngredients = updated)
                 }
-                s.copy(checkedIngredients = updated)
             }
         }
     }
 
     fun startOrPauseTimer(onRequestReset: () -> Unit) {
         val current = state.value
+        val activeBake = current.activeBake
         val tr = Strings.forLang(current.lang)
         val now = System.currentTimeMillis()
-        val stageDurationMs = current.currentStageDurationMs()
+        val stageDurationMs = activeBake.currentStageDurationMs()
 
-        when (current.status) {
+        when (activeBake.status) {
             TimerStatus.IDLE -> {
                 viewModelScope.launch {
                     val updated = dataStore.updateState { s ->
-                        s.copy(
-                            status = TimerStatus.RUNNING,
-                            startTimestamp = now,
-                            pausedElapsedMs = 0L
-                        )
+                        s.updateBake(activeBake.id) { b ->
+                            b.copy(
+                                status = TimerStatus.RUNNING,
+                                startTimestamp = now,
+                                pausedElapsedMs = 0L
+                            )
+                        }
                     }
-                    alarmScheduler.scheduleAlarmsForState(updated, now)
+                    val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+                    alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
                     syncOngoingBakeNotification(updated, now)
                     emitToast(
-                        if (updated.bakeStage == BakeStage.BULK_FERMENTATION) {
+                        if (updatedBake.bakeStage == BakeStage.BULK_FERMENTATION) {
                             tr.toastStarted
                         } else {
                             tr.toastStageStarted
@@ -431,28 +551,35 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             TimerStatus.PAUSED -> {
                 viewModelScope.launch {
                     val updated = dataStore.updateState { s ->
-                        val newStart = now - s.pausedElapsedMs
-                        s.copy(
-                            status = TimerStatus.RUNNING,
-                            startTimestamp = newStart
-                        )
+                        s.updateBake(activeBake.id) { b ->
+                            val newStart = now - b.pausedElapsedMs
+                            b.copy(
+                                status = TimerStatus.RUNNING,
+                                startTimestamp = newStart
+                            )
+                        }
                     }
-                    alarmScheduler.scheduleAlarmsForState(updated, now)
+                    val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+                    alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
                     syncOngoingBakeNotification(updated, now)
                     emitToast(tr.toastResumed)
                 }
             }
             TimerStatus.RUNNING -> {
                 viewModelScope.launch {
-                    val elapsed = current.currentStageElapsedMs(now).coerceIn(0L, stageDurationMs)
+                    val elapsed = activeBake.currentStageElapsedMs(now).coerceIn(0L, stageDurationMs)
                     val updated = dataStore.updateState { s ->
-                        s.copy(
-                            status = TimerStatus.PAUSED,
-                            pausedElapsedMs = elapsed
-                        )
+                        s.updateBake(activeBake.id) { b ->
+                            b.copy(
+                                status = TimerStatus.PAUSED,
+                                pausedElapsedMs = elapsed
+                            )
+                        }
                     }
-                    alarmScheduler.cancelBakeAlarms()
-                    AlarmPlaybackService.stop(app)
+                    alarmScheduler.cancelBakeAlarms(activeBake.slot)
+                    if (activeBake.activeAlertId != null) {
+                        AlarmPlaybackService.stop(app)
+                    }
                     syncOngoingBakeNotification(updated, now)
                     emitToast(tr.toastPaused)
                 }
@@ -464,273 +591,275 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun proceedToBulkFermentation() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.PREPARATION) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.PREPARATION) return
         val now = System.currentTimeMillis()
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.PREPARATION) return@updateState s
-                s.copy(
-                    bakeStage = BakeStage.BULK_FERMENTATION,
-                    status = TimerStatus.IDLE,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.PREPARATION) return@updateBake b
+                    b.copy(
+                        bakeStage = BakeStage.BULK_FERMENTATION,
+                        status = TimerStatus.IDLE,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated, now)
         }
     }
 
     fun proceedToFirstShaping() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.BULK_FERMENTATION) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.BULK_FERMENTATION) return
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.BULK_FERMENTATION) return@updateState s
-                val stageElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + stageElapsed,
-                    bakeStage = BakeStage.FIRST_SHAPING,
-                    status = TimerStatus.IDLE,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.BULK_FERMENTATION) return@updateBake b
+                    val stageElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + stageElapsed,
+                        bakeStage = BakeStage.FIRST_SHAPING,
+                        status = TimerStatus.IDLE,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated, now)
         }
     }
 
     fun proceedToSecondShaping() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.FIRST_SHAPING) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.FIRST_SHAPING) return
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.FIRST_SHAPING) return@updateState s
-                val stageElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + stageElapsed,
-                    bakeStage = BakeStage.SECOND_SHAPING,
-                    status = TimerStatus.IDLE,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.FIRST_SHAPING) return@updateBake b
+                    val stageElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + stageElapsed,
+                        bakeStage = BakeStage.SECOND_SHAPING,
+                        status = TimerStatus.IDLE,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated, now)
         }
     }
 
     fun putInFridgeStartChronometer() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.SECOND_SHAPING) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.SECOND_SHAPING) return
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.SECOND_SHAPING) return@updateState s
-                s.copy(
-                    bakeStage = BakeStage.COLD_PROOF,
-                    fridgeStartTimestamp = now,
-                    status = TimerStatus.RUNNING,
-                    startTimestamp = now,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.SECOND_SHAPING) return@updateBake b
+                    b.copy(
+                        bakeStage = BakeStage.COLD_PROOF,
+                        fridgeStartTimestamp = now,
+                        status = TimerStatus.RUNNING,
+                        startTimestamp = now,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated, now)
         }
     }
 
     fun startBaking() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.COLD_PROOF) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.COLD_PROOF) return
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.COLD_PROOF) return@updateState s
-                val fridgeElapsed = s.fridgeElapsedMs(now)
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + fridgeElapsed,
-                    bakeStage = BakeStage.BAKING,
-                    ovenPhase = OvenPhase.CLOSED,
-                    fridgeStartTimestamp = null,
-                    status = TimerStatus.IDLE,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.COLD_PROOF) return@updateBake b
+                    val fridgeElapsed = b.fridgeElapsedMs(now)
+                    b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + fridgeElapsed,
+                        bakeStage = BakeStage.BAKING,
+                        ovenPhase = OvenPhase.CLOSED,
+                        fridgeStartTimestamp = null,
+                        status = TimerStatus.IDLE,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated, now)
-        }
-    }
-
-    fun startNextOvenPhase() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.BAKING) return
-        current.ovenPhase.nextPhase() ?: return
-        val tr = Strings.forLang(current.lang)
-        val now = System.currentTimeMillis()
-        AlarmPlaybackService.stop(app)
-
-        viewModelScope.launch {
-            val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.BAKING) return@updateState s
-                val targetNext = s.ovenPhase.nextPhase() ?: return@updateState s
-                val phaseElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + phaseElapsed,
-                    ovenPhase = targetNext,
-                    status = TimerStatus.RUNNING,
-                    startTimestamp = now,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
-            }
-            alarmScheduler.scheduleAlarmsForState(updated, now)
-            syncOngoingBakeNotification(updated, now)
-            emitToast(tr.toastStageStarted)
         }
     }
 
     fun proceedToCooling() {
         val current = state.value
-        if (current.bakeStage != BakeStage.BAKING) return
+        val activeBake = current.activeBake
+        if (activeBake.bakeStage != BakeStage.BAKING) return
         val tr = Strings.forLang(current.lang)
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.BAKING) {
-                    return@updateState s
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.BAKING) return@updateBake b
+                    val bakeElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + bakeElapsed,
+                        bakeStage = BakeStage.COOLING,
+                        status = TimerStatus.RUNNING,
+                        startTimestamp = now,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
                 }
-                val bakeElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
-                // Auto-start cooling timer immediately when bread comes out of the oven onto the grid
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + bakeElapsed,
-                    bakeStage = BakeStage.COOLING,
-                    status = TimerStatus.RUNNING,
-                    startTimestamp = now,
-                    pausedElapsedMs = 0L,
-                    checkedIds = emptySet(),
-                    triggeredIds = emptySet(),
-                    activeAlertId = null
-                )
             }
-            alarmScheduler.scheduleAlarmsForState(updated, now)
+            val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+            alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
             syncOngoingBakeNotification(updated, now)
             emitToast(tr.toastStageStarted)
         }
     }
 
     fun finishBake() {
-        val current = state.value
-        if (current.bakeStage != BakeStage.BAKING && current.bakeStage != BakeStage.COOLING) return
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.BAKING && activeBake.bakeStage != BakeStage.COOLING) return
         val now = System.currentTimeMillis()
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                if (s.bakeStage != BakeStage.BAKING && s.bakeStage != BakeStage.COOLING) {
-                    return@updateState s
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.BAKING && b.bakeStage != BakeStage.COOLING) {
+                        return@updateBake b
+                    }
+                    val stageElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
+                    b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + stageElapsed,
+                        bakeStage = BakeStage.COMPLETED,
+                        status = TimerStatus.FINISHED,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        activeAlertId = null
+                    )
                 }
-                val stageElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
-                s.copy(
-                    accumulatedPrepMs = s.accumulatedPrepMs + stageElapsed,
-                    bakeStage = BakeStage.COMPLETED,
-                    status = TimerStatus.FINISHED,
-                    startTimestamp = null,
-                    pausedElapsedMs = 0L,
-                    activeAlertId = null
-                )
             }
             syncOngoingBakeNotification(updated, now)
         }
     }
+
     fun toggleStepChecked(stepId: Int) {
         viewModelScope.launch {
-            val current = state.value
-            val isCurrentlyChecked = stepId in current.checkedIds
+            val activeBake = state.value.activeBake
+            val isCurrentlyChecked = stepId in activeBake.checkedIds
             val updated = dataStore.updateState { s ->
-                if (!isCurrentlyChecked) {
-                    val clearAlert = s.activeAlertId == stepId
-                    s.copy(
-                        checkedIds = s.checkedIds + stepId,
-                        activeAlertId = if (clearAlert) null else s.activeAlertId
-                    )
-                } else {
-                    s.copy(checkedIds = s.checkedIds - stepId)
+                s.updateBake(activeBake.id) { b ->
+                    if (!isCurrentlyChecked) {
+                        val clearAlert = b.activeAlertId == stepId
+                        b.copy(
+                            checkedIds = b.checkedIds + stepId,
+                            activeAlertId = if (clearAlert) null else b.activeAlertId
+                        )
+                    } else {
+                        b.copy(checkedIds = b.checkedIds - stepId)
+                    }
                 }
             }
-            if (!isCurrentlyChecked && current.activeAlertId == stepId) {
+            if (!isCurrentlyChecked && activeBake.activeAlertId == stepId) {
                 AlarmPlaybackService.stop(app)
             }
-            if (updated.status == TimerStatus.RUNNING) {
-                alarmScheduler.scheduleAlarmsForState(updated)
+            val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+            if (updatedBake.status == TimerStatus.RUNNING) {
+                alarmScheduler.scheduleAlarmsForBake(updatedBake)
             }
             syncOngoingBakeNotification(updated)
         }
     }
 
-    fun acknowledgeActiveAlert() {
+    fun acknowledgeActiveAlert(bakeId: String? = null) {
         val current = state.value
-        val alertId = current.activeAlertId ?: return
+        val alertingBake = if (bakeId != null) {
+            current.findBake(bakeId)
+        } else {
+            current.activeBake.takeIf { it.activeAlertId != null } ?: current.firstAlertingBake()
+        } ?: return
+        val alertId = alertingBake.activeAlertId ?: return
         val tr = Strings.forLang(current.lang)
 
         AlarmPlaybackService.stop(app)
         if (alertId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
             alertId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
         ) {
-            alarmScheduler.cancelOvenOvertimeAlarm()
+            alarmScheduler.cancelOvenOvertimeAlarm(alertingBake.slot)
         }
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
-                s.copy(
-                    checkedIds = s.checkedIds + alertId,
-                    activeAlertId = null
-                )
+                s.updateBake(alertingBake.id) { b ->
+                    b.copy(
+                        checkedIds = b.checkedIds + alertId,
+                        activeAlertId = null
+                    )
+                }
             }
             syncOngoingBakeNotification(updated)
             emitToast(tr.toastStepAck)
         }
     }
 
-    fun silenceActiveAlert() {
-        val tr = Strings.forLang(state.value.lang)
+    fun silenceActiveAlert(bakeId: String? = null) {
+        val current = state.value
+        val alertingBake = if (bakeId != null) {
+            current.findBake(bakeId)
+        } else {
+            current.activeBake.takeIf { it.activeAlertId != null } ?: current.firstAlertingBake()
+        } ?: return
+        val tr = Strings.forLang(current.lang)
         AlarmPlaybackService.stop(app)
         viewModelScope.launch {
             dataStore.updateState { s ->
-                s.copy(activeAlertId = null)
+                s.updateBake(alertingBake.id) { b ->
+                    b.copy(activeAlertId = null)
+                }
             }
             emitToast(tr.toastSilenced)
         }
@@ -774,10 +903,15 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
+
     fun performReset() {
-        val tr = Strings.forLang(state.value.lang)
-        alarmScheduler.cancelBakeAlarms()
-        AlarmPlaybackService.stop(app)
+        val current = state.value
+        val activeBake = current.activeBake
+        val tr = Strings.forLang(current.lang)
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) {
+            AlarmPlaybackService.stop(app)
+        }
         viewModelScope.launch {
             val updated = dataStore.updateState { s -> s.afterReset() }
             syncOngoingBakeNotification(updated)

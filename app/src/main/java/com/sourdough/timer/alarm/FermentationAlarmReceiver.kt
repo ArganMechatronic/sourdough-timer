@@ -8,7 +8,7 @@ import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.data.activeStageDurationMs
-import com.sourdough.timer.data.isTargetValidForState
+import com.sourdough.timer.data.isTargetValidForBake
 import com.sourdough.timer.data.resolveAlarmTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +19,7 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val targetId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
         if (targetId <= 0) return
+        val bakeIdExtra = intent.getStringExtra(NotificationHelper.EXTRA_BAKE_ID)
         val scheduledAtMs = intent.getLongExtra(
             NotificationHelper.EXTRA_SCHEDULED_AT,
             System.currentTimeMillis()
@@ -36,79 +37,88 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
             try {
                 val dataStore = SourdoughDataStore(context.applicationContext)
                 val current = dataStore.getCurrentState()
-                val target = resolveAlarmTarget(targetId, current) ?: return@launch
+                val targetBake = current.findBake(bakeIdExtra) ?: return@launch
+                val target = resolveAlarmTarget(targetId, targetBake) ?: return@launch
 
                 val statusAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
-                    (current.status == TimerStatus.RUNNING || current.status == TimerStatus.FINISHED) &&
-                        BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in current.checkedIds
+                    (targetBake.status == TimerStatus.RUNNING || targetBake.status == TimerStatus.FINISHED) &&
+                        BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in targetBake.checkedIds
                 } else {
-                    current.status == TimerStatus.RUNNING
+                    targetBake.status == TimerStatus.RUNNING
                 }
 
                 if (!statusAllowed ||
-                    !isTargetValidForState(target, current) ||
-                    targetId in current.checkedIds ||
-                    targetId in current.triggeredIds
+                    !isTargetValidForBake(target, targetBake) ||
+                    targetId in targetBake.checkedIds ||
+                    targetId in targetBake.triggeredIds
                 ) {
                     return@launch
                 }
 
-                val stageDurationMs = activeStageDurationMs(current)
+                val stageDurationMs = activeStageDurationMs(targetBake)
                 val updated = dataStore.updateState { state ->
-                    val stillAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
-                        (state.status == TimerStatus.RUNNING || state.status == TimerStatus.FINISHED) &&
-                            BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in state.checkedIds
-                    } else {
-                        state.status == TimerStatus.RUNNING
-                    }
-                    if (!stillAllowed || !isTargetValidForState(target, state)) {
-                        return@updateState state
-                    }
-                    val newTriggered = state.triggeredIds + targetId
-                    when (target) {
-                        is BakeAlarmTarget.OvenPhaseTarget -> {
-                            val nextPhase = target.phase.nextPhase()
-                            if (nextPhase != null) {
-                                // Auto-advance to the next oven phase while keeping the timer RUNNING
-                                state.copy(
-                                    ovenPhase = nextPhase,
-                                    triggeredIds = newTriggered,
-                                    activeAlertId = targetId
-                                )
-                            } else {
-                                state.copy(
-                                    ovenPhase = target.phase,
+                    state.updateBake(targetBake.id) { bake ->
+                        val stillAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
+                            (bake.status == TimerStatus.RUNNING || bake.status == TimerStatus.FINISHED) &&
+                                BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in bake.checkedIds
+                        } else {
+                            bake.status == TimerStatus.RUNNING
+                        }
+                        if (!stillAllowed || !isTargetValidForBake(target, bake)) {
+                            return@updateBake bake
+                        }
+                        val newTriggered = bake.triggeredIds + targetId
+                        when (target) {
+                            is BakeAlarmTarget.OvenPhaseTarget -> {
+                                val nextPhase = target.phase.nextPhase()
+                                if (nextPhase != null) {
+                                    bake.copy(
+                                        ovenPhase = nextPhase,
+                                        triggeredIds = newTriggered,
+                                        activeAlertId = targetId
+                                    )
+                                } else {
+                                    bake.copy(
+                                        ovenPhase = target.phase,
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = stageDurationMs,
+                                        triggeredIds = newTriggered,
+                                        activeAlertId = targetId
+                                    )
+                                }
+                            }
+                            is BakeAlarmTarget.OvenOvertimeTarget -> {
+                                bake.copy(
                                     status = TimerStatus.FINISHED,
                                     pausedElapsedMs = stageDurationMs,
                                     triggeredIds = newTriggered,
                                     activeAlertId = targetId
                                 )
                             }
-                        }
-                        is BakeAlarmTarget.OvenOvertimeTarget -> {
-                            state.copy(
-                                status = TimerStatus.FINISHED,
-                                pausedElapsedMs = stageDurationMs,
-                                triggeredIds = newTriggered,
-                                activeAlertId = targetId
-                            )
-                        }
-                        else -> {
-                            if (target.stopsTimerOnTrigger) {
-                                state.copy(
-                                    status = TimerStatus.FINISHED,
-                                    pausedElapsedMs = stageDurationMs,
-                                    triggeredIds = newTriggered,
-                                    activeAlertId = targetId
-                                )
-                            } else {
-                                state.copy(
-                                    triggeredIds = newTriggered,
-                                    activeAlertId = targetId
-                                )
+                            else -> {
+                                if (target.stopsTimerOnTrigger) {
+                                    bake.copy(
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = stageDurationMs,
+                                        triggeredIds = newTriggered,
+                                        activeAlertId = targetId
+                                    )
+                                } else {
+                                    bake.copy(
+                                        triggeredIds = newTriggered,
+                                        activeAlertId = targetId
+                                    )
+                                }
                             }
                         }
                     }
+                }
+
+                val updatedBake = updated.findBake(targetBake.id) ?: targetBake
+                val bakeNameForAlert = if (updated.safeBakes.size > 1) {
+                    updatedBake.displayName(updated.lang)
+                } else {
+                    null
                 }
 
                 val appContext = context.applicationContext
@@ -124,8 +134,10 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                         scheduledAtMs = scheduledAtMs,
                         muted = updated.muted,
                         lang = updated.lang,
-                        flourGrams = updated.flourGrams,
-                        loafCount = updated.loafCount
+                        flourGrams = updatedBake.flourGrams,
+                        loafCount = updatedBake.loafCount,
+                        bakeId = updatedBake.id,
+                        bakeName = bakeNameForAlert
                     )
                 } catch (_: Exception) {
                     NotificationHelper.showFallbackNotification(
@@ -133,7 +145,9 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                         target = target,
                         scheduledAtMs = scheduledAtMs,
                         lang = updated.lang,
-                        muted = updated.muted
+                        muted = updated.muted,
+                        bakeId = updatedBake.id,
+                        bakeName = bakeNameForAlert
                     )
                 }
             } finally {

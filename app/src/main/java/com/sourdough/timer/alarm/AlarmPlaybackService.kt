@@ -84,6 +84,8 @@ class AlarmPlaybackService : Service() {
         )
         val muted = safeIntent.getBooleanExtra(NotificationHelper.EXTRA_MUTED, false)
         val lang = AppLanguage.fromCode(safeIntent.getStringExtra(NotificationHelper.EXTRA_LANG))
+        val bakeId = safeIntent.getStringExtra(NotificationHelper.EXTRA_BAKE_ID)
+        val bakeName = safeIntent.getStringExtra(NotificationHelper.EXTRA_BAKE_NAME)
 
         val notification = NotificationHelper.buildAlarmNotification(
             context = this,
@@ -91,7 +93,9 @@ class AlarmPlaybackService : Service() {
             scheduledAtMs = scheduledAtMs,
             lang = lang,
             muted = muted,
-            audioHandledByService = !muted
+            audioHandledByService = !muted,
+            bakeId = bakeId,
+            bakeName = bakeName
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -288,7 +292,9 @@ class AlarmPlaybackService : Service() {
             muted: Boolean,
             lang: AppLanguage,
             flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
-            loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT
+            loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT,
+            bakeId: String? = null,
+            bakeName: String? = null
         ) {
             val intent = Intent(context, AlarmPlaybackService::class.java).apply {
                 action = ACTION_START
@@ -298,6 +304,8 @@ class AlarmPlaybackService : Service() {
                 putExtra(NotificationHelper.EXTRA_LANG, lang.code)
                 putExtra(EXTRA_FLOUR_GRAMS, flourGrams)
                 putExtra(EXTRA_LOAF_COUNT, loafCount)
+                if (!bakeId.isNullOrBlank()) putExtra(NotificationHelper.EXTRA_BAKE_ID, bakeId)
+                if (!bakeName.isNullOrBlank()) putExtra(NotificationHelper.EXTRA_BAKE_NAME, bakeName)
             }
             ContextCompat.startForegroundService(context, intent)
         }

@@ -254,7 +254,7 @@ class ScalingAndWorkflowTest {
         assertEquals(304, bulk8.step.minutes)
         assertTrue(isTargetValidForState(bulk8, state600))
 
-        val shape1State = state600.copy(bakeStage = BakeStage.FIRST_SHAPING)
+        val shape1State = state600.updateActiveBake { it.copy(bakeStage = BakeStage.FIRST_SHAPING) }
         val shapeTarget = resolveAlarmTarget(11, shape1State) as? BakeAlarmTarget.FirstShapingTarget
         assertNotNull(shapeTarget)
         assertEquals(9011, shapeTarget!!.requestCode)
@@ -263,7 +263,7 @@ class ScalingAndWorkflowTest {
         assertTrue(isTargetValidForState(shapeTarget, shape1State))
         assertFalse(isTargetValidForState(bulk8, shape1State))
 
-        val bakingClosedState = state600.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.CLOSED)
+        val bakingClosedState = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.CLOSED) }
         val closedTarget = resolveAlarmTarget(21, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
         val openTarget = resolveAlarmTarget(22, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
         val upsideTarget = resolveAlarmTarget(23, bakingClosedState) as? BakeAlarmTarget.OvenPhaseTarget
@@ -292,7 +292,7 @@ class ScalingAndWorkflowTest {
         // Continuous total baking duration at 600g/1 loaf: 22m + 22m + 11m = 55m
         assertEquals(55 * 60_000L, activeStageDurationMs(bakingClosedState))
 
-        val coolingState = state600.copy(bakeStage = BakeStage.COOLING)
+        val coolingState = state600.updateActiveBake { it.copy(bakeStage = BakeStage.COOLING) }
         val coolingTarget = resolveAlarmTarget(31, coolingState) as? BakeAlarmTarget.CoolingTarget
         assertNotNull(coolingTarget)
         assertEquals(9031, coolingTarget!!.requestCode)
@@ -302,7 +302,7 @@ class ScalingAndWorkflowTest {
         assertFalse(isTargetValidForState(coolingTarget, bakingClosedState))
         assertEquals(64 * 60_000L, activeStageDurationMs(coolingState))
 
-        assertEquals(0L, activeStageDurationMs(state600.copy(bakeStage = BakeStage.COLD_PROOF)))
+        assertEquals(0L, activeStageDurationMs(state600.updateActiveBake { it.copy(bakeStage = BakeStage.COLD_PROOF) }))
         assertNull(resolveAlarmTarget(99, state600))
     }
 
@@ -339,11 +339,13 @@ class ScalingAndWorkflowTest {
         assertEquals(OvenPhase.UPSIDE_DOWN, running.currentOvenPhase(start + 40 * 60_000L))
         assertEquals(0L, running.ovenOvertimeMs(start + 45 * 60_000L))
 
-        val finished = running.copy(
-            ovenPhase = OvenPhase.UPSIDE_DOWN,
-            status = TimerStatus.FINISHED,
-            pausedElapsedMs = timings.totalBakingDurationMs
-        )
+        val finished = running.updateActiveBake {
+            it.copy(
+                ovenPhase = OvenPhase.UPSIDE_DOWN,
+                status = TimerStatus.FINISHED,
+                pausedElapsedMs = timings.totalBakingDurationMs
+            )
+        }
         assertEquals(0L, finished.ovenOvertimeMs(start + 50 * 60_000L))
         assertEquals(3 * 60_000L, finished.ovenOvertimeMs(start + 53 * 60_000L))
     }

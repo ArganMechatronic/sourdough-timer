@@ -54,6 +54,7 @@ fun ActiveAlertBanner(
     strings: AppStrings,
     onAcknowledge: () -> Unit,
     onSilence: () -> Unit,
+    bakeName: String? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = SourdoughTheme.colors
@@ -75,7 +76,8 @@ fun ActiveAlertBanner(
         modifier = modifier
     ) {
         if (activeTarget != null) {
-            val title = activeTarget.alertTitle(lang, strings)
+            val rawTitle = activeTarget.alertTitle(lang, strings)
+            val title = if (!bakeName.isNullOrBlank()) "$bakeName • $rawTitle" else rawTitle
             val targetOffsetMs = when (activeTarget) {
                 is BakeAlarmTarget.BulkStepTarget -> activeTarget.step.offsetMs
                 is BakeAlarmTarget.FirstShapingTarget -> activeTarget.durationMinutes * 60_000L

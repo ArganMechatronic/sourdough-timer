@@ -23,6 +23,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         }
 
         val targetId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val bakeIdExtra = intent.getStringExtra(NotificationHelper.EXTRA_BAKE_ID)
 
         if (action == NotificationHelper.ACTION_ACK_STEP ||
             action == NotificationHelper.ACTION_SILENCE_ALARM
@@ -37,17 +38,20 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val nowMs = System.currentTimeMillis()
                 when (action) {
                     NotificationHelper.ACTION_ACK_STEP -> {
-                        if (targetId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
-                            targetId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
-                        ) {
-                            AlarmScheduler.cancelOvenOvertimeAlarm(appContext)
-                        }
                         val updated = dataStore.updateState { state ->
-                            val newChecked = if (targetId > 0) state.checkedIds + targetId else state.checkedIds
-                            state.copy(
-                                checkedIds = newChecked,
-                                activeAlertId = null
-                            )
+                            val targetBake = state.findBake(bakeIdExtra) ?: state.activeBake
+                            if (targetId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
+                                targetId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
+                            ) {
+                                AlarmScheduler.cancelOvenOvertimeAlarm(appContext, targetBake.slot)
+                            }
+                            state.updateBake(targetBake.id) { bake ->
+                                val newChecked = if (targetId > 0) bake.checkedIds + targetId else bake.checkedIds
+                                bake.copy(
+                                    checkedIds = newChecked,
+                                    activeAlertId = null
+                                )
+                            }
                         }
                         NotificationHelper.updateOngoingBakeNotification(
                             appContext,
@@ -56,7 +60,10 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     }
                     NotificationHelper.ACTION_SILENCE_ALARM -> {
                         dataStore.updateState { state ->
-                            state.copy(activeAlertId = null)
+                            val targetBake = state.findBake(bakeIdExtra) ?: state.activeBake
+                            state.updateBake(targetBake.id) { bake ->
+                                bake.copy(activeAlertId = null)
+                            }
                         }
                     }
                     NotificationHelper.ACTION_TOGGLE_PAUSE_FROM_NOTIF -> {
@@ -66,42 +73,48 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             false
                         )
                         val scheduler = AlarmScheduler(appContext)
+                        var toggledBakeId: String? = null
                         val updated = dataStore.updateState { state ->
-                            if (state.bakeStage !in setOf(
-                                    BakeStage.BULK_FERMENTATION,
-                                    BakeStage.FIRST_SHAPING,
-                                    BakeStage.BAKING,
-                                    BakeStage.COOLING
-                                )
-                            ) {
-                                return@updateState state
-                            }
-                            val stageDurationMs = state.currentStageDurationMs()
-                            when (state.status) {
-                                TimerStatus.RUNNING -> {
-                                    if (hasExpected && !expectedRunning) return@updateState state
-                                    val elapsed = state.currentStageElapsedMs(nowMs).coerceIn(0L, stageDurationMs)
-                                    state.copy(
-                                        status = TimerStatus.PAUSED,
-                                        pausedElapsedMs = elapsed
+                            val targetBake = state.findBake(bakeIdExtra) ?: state.activeBake
+                            toggledBakeId = targetBake.id
+                            state.updateBake(targetBake.id) { bake ->
+                                if (bake.bakeStage !in setOf(
+                                        BakeStage.BULK_FERMENTATION,
+                                        BakeStage.FIRST_SHAPING,
+                                        BakeStage.BAKING,
+                                        BakeStage.COOLING
                                     )
+                                ) {
+                                    return@updateBake bake
                                 }
-                                TimerStatus.PAUSED -> {
-                                    if (hasExpected && expectedRunning) return@updateState state
-                                    val newStart = nowMs - state.pausedElapsedMs
-                                    state.copy(
-                                        status = TimerStatus.RUNNING,
-                                        startTimestamp = newStart
-                                    )
+                                val stageDurationMs = bake.currentStageDurationMs()
+                                when (bake.status) {
+                                    TimerStatus.RUNNING -> {
+                                        if (hasExpected && !expectedRunning) return@updateBake bake
+                                        val elapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, stageDurationMs)
+                                        bake.copy(
+                                            status = TimerStatus.PAUSED,
+                                            pausedElapsedMs = elapsed
+                                        )
+                                    }
+                                    TimerStatus.PAUSED -> {
+                                        if (hasExpected && expectedRunning) return@updateBake bake
+                                        val newStart = nowMs - bake.pausedElapsedMs
+                                        bake.copy(
+                                            status = TimerStatus.RUNNING,
+                                            startTimestamp = newStart
+                                        )
+                                    }
+                                    TimerStatus.IDLE, TimerStatus.FINISHED -> bake
                                 }
-                                TimerStatus.IDLE, TimerStatus.FINISHED -> state
                             }
                         }
 
-                        when (updated.status) {
-                            TimerStatus.RUNNING -> scheduler.scheduleAlarmsForState(updated, nowMs)
+                        val toggledBake = updated.findBake(toggledBakeId) ?: updated.activeBake
+                        when (toggledBake.status) {
+                            TimerStatus.RUNNING -> scheduler.scheduleAlarmsForBake(toggledBake, nowMs)
                             TimerStatus.PAUSED -> {
-                                scheduler.cancelBakeAlarms()
+                                scheduler.cancelBakeAlarms(toggledBake.slot)
                                 AlarmPlaybackService.stop(appContext)
                             }
                             TimerStatus.IDLE, TimerStatus.FINISHED -> Unit

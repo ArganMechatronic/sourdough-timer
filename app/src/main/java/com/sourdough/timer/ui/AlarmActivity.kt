@@ -63,6 +63,8 @@ class AlarmActivity : ComponentActivity() {
 
         val app = application as SourdoughApp
         val initialStepId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val bakeIdExtra = intent.getStringExtra(NotificationHelper.EXTRA_BAKE_ID)
+        val bakeNameExtra = intent.getStringExtra(NotificationHelper.EXTRA_BAKE_NAME)
         val scheduledAtMs = intent.getLongExtra(
             NotificationHelper.EXTRA_SCHEDULED_AT,
             System.currentTimeMillis()
@@ -74,10 +76,14 @@ class AlarmActivity : ComponentActivity() {
             SourdoughTimerTheme(themeMode = state.themeMode) {
                 val colors = SourdoughTheme.colors
                 val strings = Strings.forLang(state.lang)
-                val targetId = state.activeAlertId ?: initialStepId
-                val target = resolveAlarmTarget(targetId, state)
+                val targetBake = state.findBake(bakeIdExtra) ?: state.activeBake
+                val targetId = targetBake.activeAlertId ?: initialStepId
+                val target = resolveAlarmTarget(targetId, targetBake)
 
-                val title = target?.alertTitle(state.lang, strings) ?: strings.appTitle
+                val displayBakeName = bakeNameExtra?.takeIf { it.isNotBlank() }
+                    ?: if (state.safeBakes.size > 1) targetBake.displayName(state.lang) else null
+                val rawTitle = target?.alertTitle(state.lang, strings) ?: strings.appTitle
+                val title = if (displayBakeName != null) "$displayBakeName\n$rawTitle" else rawTitle
                 val subtitle = target?.alertSubtitle(scheduledAtMs, state.lang, strings)
                     ?: strings.notificationBody
 
@@ -129,7 +135,7 @@ class AlarmActivity : ComponentActivity() {
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Button(
-                            onClick = { handleAcknowledge(app, targetId) },
+                            onClick = { handleAcknowledge(app, targetBake.id, targetBake.slot, targetId) },
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
@@ -152,7 +158,7 @@ class AlarmActivity : ComponentActivity() {
                         }
 
                         OutlinedButton(
-                            onClick = { handleSilence(app) },
+                            onClick = { handleSilence(app, targetBake.id) },
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(1.5.dp, colors.onAlert.copy(alpha = 0.65f)),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -174,30 +180,32 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
-    private fun handleAcknowledge(app: SourdoughApp, stepId: Int) {
+    private fun handleAcknowledge(app: SourdoughApp, bakeId: String, slot: Int, stepId: Int) {
         AlarmPlaybackService.stop(applicationContext)
         if (stepId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
             stepId == BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
         ) {
-            AlarmScheduler.cancelOvenOvertimeAlarm(applicationContext)
+            AlarmScheduler.cancelOvenOvertimeAlarm(applicationContext, slot)
         }
         lifecycleScope.launch {
             app.dataStore.updateState { s ->
-                val newChecked = if (stepId > 0) s.checkedIds + stepId else s.checkedIds
-                s.copy(
-                    checkedIds = newChecked,
-                    activeAlertId = null
-                )
+                s.updateBake(bakeId) { b ->
+                    val newChecked = if (stepId > 0) b.checkedIds + stepId else b.checkedIds
+                    b.copy(
+                        checkedIds = newChecked,
+                        activeAlertId = null
+                    )
+                }
             }
             finish()
         }
     }
 
-    private fun handleSilence(app: SourdoughApp) {
+    private fun handleSilence(app: SourdoughApp, bakeId: String) {
         AlarmPlaybackService.stop(applicationContext)
         lifecycleScope.launch {
             app.dataStore.updateState { s ->
-                s.copy(activeAlertId = null)
+                s.updateBake(bakeId) { b -> b.copy(activeAlertId = null) }
             }
             finish()
         }

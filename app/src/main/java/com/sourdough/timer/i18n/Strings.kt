@@ -216,7 +216,15 @@ data class AppStrings(
     val completeBakeBtn: String,
     val alertCoolingTitle: String,
     val alertCoolingSub: (Int, String) -> String,
-    val ongoingCoolingSubtitle: (String) -> String
+    val ongoingCoolingSubtitle: (String) -> String,
+    // Multi-bake switcher
+    val addBakeBtn: String,
+    val removeBakeTitle: String,
+    val removeBakeDesc: (String) -> String,
+    val removeBakeConfirm: String,
+    val toastBakeAdded: (String) -> String,
+    val toastBakeRemoved: (String) -> String,
+    val toastMaxBakes: String
 ) {
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -452,7 +460,14 @@ object Strings {
         completeBakeBtn = "Terminer la panification",
         alertCoolingTitle = "Pain refroidi — prêt à trancher !",
         alertCoolingSub = { min, clock -> "Refroidissement ($min min) terminé à $clock" },
-        ongoingCoolingSubtitle = { clock -> "Sur grille • prêt à $clock" }
+        ongoingCoolingSubtitle = { clock -> "Sur grille • prêt à $clock" },
+        addBakeBtn = "Nouveau pain",
+        removeBakeTitle = "Supprimer ce pain ?",
+        removeBakeDesc = { name -> "Les minuteurs et alarmes programmées de $name seront annulés." },
+        removeBakeConfirm = "Supprimer",
+        toastBakeAdded = { name -> "$name ajouté." },
+        toastBakeRemoved = { name -> "$name supprimé." },
+        toastMaxBakes = "Nombre maximum de pains simultanés atteint."
     )
 
     private val en = AppStrings(
@@ -681,7 +696,14 @@ object Strings {
         completeBakeBtn = "Complete Bake",
         alertCoolingTitle = "Bread cooled — ready to slice!",
         alertCoolingSub = { min, clock -> "Cooling ($min min) finished at $clock" },
-        ongoingCoolingSubtitle = { clock -> "Cooling on rack • ready at $clock" }
+        ongoingCoolingSubtitle = { clock -> "Cooling on rack • ready at $clock" },
+        addBakeBtn = "New bake",
+        removeBakeTitle = "Remove this bake?",
+        removeBakeDesc = { name -> "Timers and scheduled alarms for $name will be cancelled." },
+        removeBakeConfirm = "Remove",
+        toastBakeAdded = { name -> "$name added." },
+        toastBakeRemoved = { name -> "$name removed." },
+        toastMaxBakes = "Maximum number of concurrent bakes reached."
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

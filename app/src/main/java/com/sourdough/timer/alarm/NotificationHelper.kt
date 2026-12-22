@@ -44,6 +44,8 @@ object NotificationHelper {
     const val EXTRA_MUTED = "extra_muted"
     const val EXTRA_LANG = "extra_lang"
     const val EXTRA_EXPECTED_RUNNING = "extra_expected_running"
+    const val EXTRA_BAKE_ID = "extra_bake_id"
+    const val EXTRA_BAKE_NAME = "extra_bake_name"
 
     private val VIBRATION_PATTERN = longArrayOf(0, 500, 250, 500, 250, 700)
 
@@ -127,17 +129,21 @@ object NotificationHelper {
         scheduledAtMs: Long,
         lang: AppLanguage,
         muted: Boolean,
-        audioHandledByService: Boolean
+        audioHandledByService: Boolean,
+        bakeId: String? = null,
+        bakeName: String? = null
     ): Notification {
         ensureChannels(context, lang)
         val tr = Strings.forLang(lang)
         val channelId = if (muted) SILENT_ALARM_CHANNEL_ID else ALARM_CHANNEL_ID
 
-        val title = target.alertTitle(lang, tr)
+        val rawTitle = target.alertTitle(lang, tr)
+        val title = if (!bakeName.isNullOrBlank()) "$bakeName • $rawTitle" else rawTitle
         val subtitle = target.alertSubtitle(scheduledAtMs, lang, tr)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!bakeId.isNullOrBlank()) putExtra(EXTRA_BAKE_ID, bakeId)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -150,6 +156,8 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_STEP_ID, target.id)
             putExtra(EXTRA_SCHEDULED_AT, scheduledAtMs)
+            if (!bakeId.isNullOrBlank()) putExtra(EXTRA_BAKE_ID, bakeId)
+            if (!bakeName.isNullOrBlank()) putExtra(EXTRA_BAKE_NAME, bakeName)
         }
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
@@ -161,6 +169,7 @@ object NotificationHelper {
         val ackIntent = Intent(context, AlarmActionReceiver::class.java).apply {
             action = ACTION_ACK_STEP
             putExtra(EXTRA_STEP_ID, target.id)
+            if (!bakeId.isNullOrBlank()) putExtra(EXTRA_BAKE_ID, bakeId)
         }
         val ackPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -172,6 +181,7 @@ object NotificationHelper {
         val silenceIntent = Intent(context, AlarmActionReceiver::class.java).apply {
             action = ACTION_SILENCE_ALARM
             putExtra(EXTRA_STEP_ID, target.id)
+            if (!bakeId.isNullOrBlank()) putExtra(EXTRA_BAKE_ID, bakeId)
         }
         val silencePendingIntent = PendingIntent.getBroadcast(
             context,
@@ -211,7 +221,9 @@ object NotificationHelper {
         target: BakeAlarmTarget,
         scheduledAtMs: Long,
         lang: AppLanguage,
-        muted: Boolean
+        muted: Boolean,
+        bakeId: String? = null,
+        bakeName: String? = null
     ) {
         if (!canPostNotifications(context)) return
         val notification = buildAlarmNotification(
@@ -220,7 +232,9 @@ object NotificationHelper {
             scheduledAtMs = scheduledAtMs,
             lang = lang,
             muted = muted,
-            audioHandledByService = false
+            audioHandledByService = false,
+            bakeId = bakeId,
+            bakeName = bakeName
         )
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(ALARM_NOTIFICATION_ID, notification)
@@ -258,6 +272,7 @@ object NotificationHelper {
 
         val toggleIntent = Intent(appContext, AlarmActionReceiver::class.java).apply {
             action = ACTION_TOGGLE_PAUSE_FROM_NOTIF
+            putExtra(EXTRA_BAKE_ID, summary.bakeId)
         }
         val togglePendingIntent = PendingIntent.getBroadcast(
             appContext,

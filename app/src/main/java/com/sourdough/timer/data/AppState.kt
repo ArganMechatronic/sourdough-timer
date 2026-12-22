@@ -99,135 +99,133 @@ data class SourdoughState(
     val lang: AppLanguage = AppLanguage.FR,
     val activeTab: AppTab = AppTab.RECIPE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val scale: Int = 1,
-    val flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
-    val loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT,
-    val bakeStage: BakeStage = BakeStage.PREPARATION,
-    val ovenPhase: OvenPhase = OvenPhase.CLOSED,
-    val fridgeStartTimestamp: Long? = null,
-    val accumulatedPrepMs: Long = 0L,
-    val checkedIngredients: Set<String> = emptySet(),
-    val status: TimerStatus = TimerStatus.IDLE,
-    val startTimestamp: Long? = null,
-    val pausedElapsedMs: Long = 0L,
-    val checkedIds: Set<Int> = emptySet(),
-    val triggeredIds: Set<Int> = emptySet(),
-    val activeAlertId: Int? = null,
     val muted: Boolean = false,
     val feedReminderEnabled: Boolean = true,
     val feedReminderHour: Int = 9,
-    val feedReminderMinute: Int = 0
+    val feedReminderMinute: Int = 0,
+    val bakes: List<BakeSession> = listOf(BakeSession()),
+    val activeBakeId: String = BakeSession.DEFAULT_BAKE_ID
 ) {
-    fun elapsedMs(nowMs: Long): Long = when (status) {
-        TimerStatus.IDLE -> 0L
-        TimerStatus.PAUSED -> pausedElapsedMs.coerceIn(0L, TOTAL_MS)
-        TimerStatus.FINISHED -> TOTAL_MS
-        TimerStatus.RUNNING -> {
-            val start = startTimestamp ?: return 0L
-            (nowMs - start).coerceAtLeast(0L)
-        }
-    }
-
-    fun effectiveStartTimestamp(nowMs: Long): Long = when {
-        status == TimerStatus.RUNNING && startTimestamp != null -> startTimestamp
-        status == TimerStatus.PAUSED -> nowMs - pausedElapsedMs
-        status == TimerStatus.FINISHED && startTimestamp != null -> startTimestamp
-        else -> nowMs
-    }
-
-    fun nextPendingStep(nowMs: Long): FermentationStep? {
-        val elapsed = elapsedMs(nowMs)
-        return FERMENTATION_STEPS.firstOrNull { elapsed < it.offsetMs }
-    }
-
-    fun afterReset(): SourdoughState = copy(
-        activeTab = AppTab.RECIPE,
-        bakeStage = BakeStage.PREPARATION,
-        ovenPhase = OvenPhase.CLOSED,
-        fridgeStartTimestamp = null,
-        accumulatedPrepMs = 0L,
-        checkedIngredients = emptySet(),
-        status = TimerStatus.IDLE,
-        startTimestamp = null,
-        pausedElapsedMs = 0L,
-        checkedIds = emptySet(),
-        triggeredIds = emptySet(),
-        activeAlertId = null
+    /**
+     * Convenience constructor preserving single-bake ergonomics for tests and defaults.
+     */
+    constructor(
+        lang: AppLanguage = AppLanguage.FR,
+        activeTab: AppTab = AppTab.RECIPE,
+        themeMode: ThemeMode = ThemeMode.SYSTEM,
+        scale: Int = 1,
+        flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
+        loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT,
+        bakeStage: BakeStage = BakeStage.PREPARATION,
+        ovenPhase: OvenPhase = OvenPhase.CLOSED,
+        fridgeStartTimestamp: Long? = null,
+        accumulatedPrepMs: Long = 0L,
+        checkedIngredients: Set<String> = emptySet(),
+        status: TimerStatus = TimerStatus.IDLE,
+        startTimestamp: Long? = null,
+        pausedElapsedMs: Long = 0L,
+        checkedIds: Set<Int> = emptySet(),
+        triggeredIds: Set<Int> = emptySet(),
+        activeAlertId: Int? = null,
+        muted: Boolean = false,
+        feedReminderEnabled: Boolean = true,
+        feedReminderHour: Int = 9,
+        feedReminderMinute: Int = 0
+    ) : this(
+        lang = lang,
+        activeTab = activeTab,
+        themeMode = themeMode,
+        muted = muted,
+        feedReminderEnabled = feedReminderEnabled,
+        feedReminderHour = feedReminderHour,
+        feedReminderMinute = feedReminderMinute,
+        bakes = listOf(
+            BakeSession(
+                id = BakeSession.DEFAULT_BAKE_ID,
+                slot = 0,
+                flourGrams = flourGrams,
+                loafCount = if (loafCount == ScalingCalculator.DEFAULT_LOAF_COUNT && scale == 2) 2 else loafCount,
+                bakeStage = bakeStage,
+                ovenPhase = ovenPhase,
+                fridgeStartTimestamp = fridgeStartTimestamp,
+                accumulatedPrepMs = accumulatedPrepMs,
+                checkedIngredients = checkedIngredients,
+                status = status,
+                startTimestamp = startTimestamp,
+                pausedElapsedMs = pausedElapsedMs,
+                checkedIds = checkedIds,
+                triggeredIds = triggeredIds,
+                activeAlertId = activeAlertId
+            )
+        ),
+        activeBakeId = BakeSession.DEFAULT_BAKE_ID
     )
 
-    fun currentTimings(): ScaledTimings = ScalingCalculator.timings(flourGrams, loafCount)
+    val safeBakes: List<BakeSession>
+        get() = bakes.ifEmpty { listOf(BakeSession()) }
 
-    fun currentIngredients(): ScaledIngredients = ScalingCalculator.ingredients(flourGrams, loafCount)
+    val activeBake: BakeSession
+        get() = safeBakes.firstOrNull { it.id == activeBakeId } ?: safeBakes.first()
 
-    fun scaledBulkSteps(): List<FermentationStep> =
-        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount)
+    fun findBake(bakeId: String?): BakeSession? =
+        if (bakeId.isNullOrBlank()) activeBake else safeBakes.firstOrNull { it.id == bakeId }
 
-    fun currentStageDurationMs(): Long = activeStageDurationMs(this)
-
-    fun fridgeElapsedMs(nowMs: Long): Long {
-        val fridgeStart = fridgeStartTimestamp ?: return 0L
-        return (nowMs - fridgeStart).coerceAtLeast(0L)
-    }
-
-    fun currentStageElapsedMs(nowMs: Long): Long = when (bakeStage) {
-        BakeStage.COLD_PROOF -> fridgeElapsedMs(nowMs)
-        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> 0L
-        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING, BakeStage.COOLING -> {
-            val durationMs = currentStageDurationMs()
-            when (status) {
-                TimerStatus.IDLE -> 0L
-                TimerStatus.PAUSED -> pausedElapsedMs.coerceIn(0L, durationMs)
-                TimerStatus.FINISHED -> durationMs
-                TimerStatus.RUNNING -> {
-                    val start = startTimestamp ?: return 0L
-                    (nowMs - start).coerceAtLeast(0L)
-                }
+    fun updateBake(bakeId: String, transform: (BakeSession) -> BakeSession): SourdoughState {
+        val list = safeBakes
+        var changed = false
+        val updated = list.map { b ->
+            if (b.id == bakeId) {
+                changed = true
+                transform(b)
+            } else {
+                b
             }
         }
+        return if (changed) copy(bakes = updated) else this
     }
 
-    fun nextPendingScaledStep(nowMs: Long): FermentationStep? {
-        if (bakeStage != BakeStage.BULK_FERMENTATION) return null
-        val elapsed = currentStageElapsedMs(nowMs)
-        return scaledBulkSteps().firstOrNull { elapsed < it.offsetMs }
-    }
+    fun updateActiveBake(transform: (BakeSession) -> BakeSession): SourdoughState =
+        updateBake(activeBake.id, transform)
 
-    fun totalBakePrepMs(nowMs: Long): Long = when (bakeStage) {
-        BakeStage.COMPLETED -> accumulatedPrepMs
-        BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
-        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING -> accumulatedPrepMs
-        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING, BakeStage.COOLING ->
-            accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
-    }
+    fun firstAlertingBake(): BakeSession? =
+        safeBakes.firstOrNull { it.activeAlertId != null }
 
-    fun isScalingLocked(): Boolean =
-        status != TimerStatus.IDLE ||
-            (bakeStage != BakeStage.PREPARATION && bakeStage != BakeStage.BULK_FERMENTATION)
+    // Delegated read-only accessors for the currently active bake
+    val scale: Int get() = activeBake.scale
+    val flourGrams: Int get() = activeBake.flourGrams
+    val loafCount: Int get() = activeBake.loafCount
+    val bakeStage: BakeStage get() = activeBake.bakeStage
+    val ovenPhase: OvenPhase get() = activeBake.ovenPhase
+    val fridgeStartTimestamp: Long? get() = activeBake.fridgeStartTimestamp
+    val accumulatedPrepMs: Long get() = activeBake.accumulatedPrepMs
+    val checkedIngredients: Set<String> get() = activeBake.checkedIngredients
+    val status: TimerStatus get() = activeBake.status
+    val startTimestamp: Long? get() = activeBake.startTimestamp
+    val pausedElapsedMs: Long get() = activeBake.pausedElapsedMs
+    val checkedIds: Set<Int> get() = activeBake.checkedIds
+    val triggeredIds: Set<Int> get() = activeBake.triggeredIds
+    val activeAlertId: Int? get() = activeBake.activeAlertId
 
-    fun currentOvenPhase(nowMs: Long): OvenPhase {
-        if (bakeStage != BakeStage.BAKING) return ovenPhase
-        if (status == TimerStatus.IDLE) return OvenPhase.CLOSED
-        val timings = currentTimings()
-        val elapsed = currentStageElapsedMs(nowMs).coerceIn(0L, timings.totalBakingDurationMs)
-        return timings.ovenPhaseAtElapsedMs(elapsed)
-    }
+    fun elapsedMs(nowMs: Long): Long = activeBake.elapsedMs(nowMs)
+    fun effectiveStartTimestamp(nowMs: Long): Long = activeBake.effectiveStartTimestamp(nowMs)
+    fun nextPendingStep(nowMs: Long): FermentationStep? = activeBake.nextPendingStep(nowMs)
 
-    fun ovenOvertimeMs(nowMs: Long): Long {
-        if (bakeStage != BakeStage.BAKING || status != TimerStatus.FINISHED) return 0L
-        val start = startTimestamp ?: return 0L
-        val endMs = start + currentTimings().totalBakingDurationMs
-        return (nowMs - endMs).coerceAtLeast(0L)
-    }
+    fun afterReset(): SourdoughState =
+        copy(activeTab = AppTab.RECIPE).updateActiveBake { it.afterReset() }
 
-    fun currentOvenTarget(nowMs: Long = System.currentTimeMillis()): BakeAlarmTarget.OvenPhaseTarget {
-        val tm = currentTimings()
-        val phase = currentOvenPhase(nowMs)
-        return BakeAlarmTarget.OvenPhaseTarget(
-            phase = phase,
-            durationMinutes = tm.ovenDurationMinutes(phase),
-            tempC = tm.ovenTempC(phase)
-        )
-    }
+    fun currentTimings(): ScaledTimings = activeBake.currentTimings()
+    fun currentIngredients(): ScaledIngredients = activeBake.currentIngredients()
+    fun scaledBulkSteps(): List<FermentationStep> = activeBake.scaledBulkSteps()
+    fun currentStageDurationMs(): Long = activeBake.currentStageDurationMs()
+    fun fridgeElapsedMs(nowMs: Long): Long = activeBake.fridgeElapsedMs(nowMs)
+    fun currentStageElapsedMs(nowMs: Long): Long = activeBake.currentStageElapsedMs(nowMs)
+    fun nextPendingScaledStep(nowMs: Long): FermentationStep? = activeBake.nextPendingScaledStep(nowMs)
+    fun totalBakePrepMs(nowMs: Long): Long = activeBake.totalBakePrepMs(nowMs)
+    fun isScalingLocked(): Boolean = activeBake.isScalingLocked()
+    fun currentOvenPhase(nowMs: Long): OvenPhase = activeBake.currentOvenPhase(nowMs)
+    fun ovenOvertimeMs(nowMs: Long): Long = activeBake.ovenOvertimeMs(nowMs)
+    fun currentOvenTarget(nowMs: Long = System.currentTimeMillis()): BakeAlarmTarget.OvenPhaseTarget =
+        activeBake.currentOvenTarget(nowMs)
 }
 
 const val TOTAL_MINUTES = 300

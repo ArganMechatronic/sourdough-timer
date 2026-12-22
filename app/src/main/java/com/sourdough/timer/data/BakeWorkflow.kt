@@ -171,11 +171,11 @@ sealed class BakeAlarmTarget(
     }
 }
 
-fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? {
-    val timings = ScalingCalculator.timings(state.flourGrams, state.loafCount)
+fun resolveAlarmTarget(targetId: Int, bake: BakeSession): BakeAlarmTarget? {
+    val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
     return when (targetId) {
         in 1..8 -> {
-            val step = ScalingCalculator.scaledBulkSteps(state.flourGrams, state.loafCount)
+            val step = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 .firstOrNull { it.id == targetId }
                 ?: return null
             BakeAlarmTarget.BulkStepTarget(step)
@@ -208,17 +208,23 @@ fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? {
     }
 }
 
-fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boolean = when (target) {
-    is BakeAlarmTarget.BulkStepTarget -> state.bakeStage == BakeStage.BULK_FERMENTATION
-    is BakeAlarmTarget.FirstShapingTarget -> state.bakeStage == BakeStage.FIRST_SHAPING
-    is BakeAlarmTarget.OvenPhaseTarget -> state.bakeStage == BakeStage.BAKING
-    is BakeAlarmTarget.OvenOvertimeTarget -> state.bakeStage == BakeStage.BAKING
-    is BakeAlarmTarget.CoolingTarget -> state.bakeStage == BakeStage.COOLING
+fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? =
+    resolveAlarmTarget(targetId, state.activeBake)
+
+fun isTargetValidForBake(target: BakeAlarmTarget, bake: BakeSession): Boolean = when (target) {
+    is BakeAlarmTarget.BulkStepTarget -> bake.bakeStage == BakeStage.BULK_FERMENTATION
+    is BakeAlarmTarget.FirstShapingTarget -> bake.bakeStage == BakeStage.FIRST_SHAPING
+    is BakeAlarmTarget.OvenPhaseTarget -> bake.bakeStage == BakeStage.BAKING
+    is BakeAlarmTarget.OvenOvertimeTarget -> bake.bakeStage == BakeStage.BAKING
+    is BakeAlarmTarget.CoolingTarget -> bake.bakeStage == BakeStage.COOLING
 }
 
-fun activeStageDurationMs(state: SourdoughState): Long {
-    val timings = ScalingCalculator.timings(state.flourGrams, state.loafCount)
-    return when (state.bakeStage) {
+fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boolean =
+    isTargetValidForBake(target, state.activeBake)
+
+fun activeStageDurationMs(bake: BakeSession): Long {
+    val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+    return when (bake.bakeStage) {
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.totalBakingDurationMs
@@ -226,3 +232,6 @@ fun activeStageDurationMs(state: SourdoughState): Long {
         BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
     }
 }
+
+fun activeStageDurationMs(state: SourdoughState): Long =
+    activeStageDurationMs(state.activeBake)
