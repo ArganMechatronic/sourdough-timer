@@ -91,6 +91,7 @@ class NotificationAndReminderTest {
         val runningSummary = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
+                bakeStage = BakeStage.BULK_FERMENTATION,
                 status = TimerStatus.RUNNING,
                 startTimestamp = start
             ),
@@ -108,6 +109,7 @@ class NotificationAndReminderTest {
         val pausedSummary = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.FR,
+                bakeStage = BakeStage.BULK_FERMENTATION,
                 status = TimerStatus.PAUSED,
                 pausedElapsedMs = 45 * 60_000L
             ),
@@ -204,6 +206,16 @@ class NotificationAndReminderTest {
             base
         )
         assertFalse(completed.isActive)
+
+        val preparation = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.PREPARATION,
+                status = TimerStatus.IDLE
+            ),
+            base
+        )
+        assertFalse(preparation.isActive)
     }
 
     private fun calendarAt(

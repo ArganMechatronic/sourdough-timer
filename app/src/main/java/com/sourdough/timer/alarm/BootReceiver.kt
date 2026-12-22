@@ -114,6 +114,7 @@ class BootReceiver : BroadcastReceiver() {
                             updated
                         }
 
+                        BakeStage.PREPARATION,
                         BakeStage.SECOND_SHAPING,
                         BakeStage.COLD_PROOF,
                         BakeStage.COMPLETED -> current

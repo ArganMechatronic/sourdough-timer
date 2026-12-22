@@ -102,7 +102,7 @@ data class SourdoughState(
     val scale: Int = 1,
     val flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
     val loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT,
-    val bakeStage: BakeStage = BakeStage.BULK_FERMENTATION,
+    val bakeStage: BakeStage = BakeStage.PREPARATION,
     val ovenPhase: OvenPhase = OvenPhase.CLOSED,
     val fridgeStartTimestamp: Long? = null,
     val accumulatedPrepMs: Long = 0L,
@@ -142,10 +142,11 @@ data class SourdoughState(
 
     fun afterReset(): SourdoughState = copy(
         activeTab = AppTab.RECIPE,
-        bakeStage = BakeStage.BULK_FERMENTATION,
+        bakeStage = BakeStage.PREPARATION,
         ovenPhase = OvenPhase.CLOSED,
         fridgeStartTimestamp = null,
         accumulatedPrepMs = 0L,
+        checkedIngredients = emptySet(),
         status = TimerStatus.IDLE,
         startTimestamp = null,
         pausedElapsedMs = 0L,
@@ -170,7 +171,7 @@ data class SourdoughState(
 
     fun currentStageElapsedMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COLD_PROOF -> fridgeElapsedMs(nowMs)
-        BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> 0L
+        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> 0L
         BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING -> {
             val durationMs = currentStageDurationMs()
             when (status) {
@@ -194,13 +195,14 @@ data class SourdoughState(
     fun totalBakePrepMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COMPLETED -> accumulatedPrepMs
         BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
-        BakeStage.SECOND_SHAPING -> accumulatedPrepMs
+        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING -> accumulatedPrepMs
         BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING ->
             accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
     }
 
     fun isScalingLocked(): Boolean =
-        status != TimerStatus.IDLE || bakeStage != BakeStage.BULK_FERMENTATION
+        status != TimerStatus.IDLE ||
+            (bakeStage != BakeStage.PREPARATION && bakeStage != BakeStage.BULK_FERMENTATION)
 
     fun currentOvenTarget(): BakeAlarmTarget.OvenPhaseTarget {
         val tm = currentTimings()

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,13 +41,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourdough.timer.data.BakeAlarmTarget
@@ -65,6 +74,11 @@ fun TimerScreen(
     state: SourdoughState,
     nowMs: Long,
     strings: AppStrings,
+    onFlourGramsSelected: (Int) -> Unit,
+    onAdjustFlourGrams: (Int) -> Unit,
+    onLoafCountSelected: (Int) -> Unit,
+    onToggleIngredient: (String) -> Unit,
+    onProceedToBulk: () -> Unit,
     onStartPause: () -> Unit,
     onResetClick: () -> Unit,
     onToggleStep: (Int) -> Unit,
@@ -76,6 +90,11 @@ fun TimerScreen(
     onFinishBake: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var viewedStage by remember { mutableStateOf(state.bakeStage) }
+    LaunchedEffect(state.bakeStage) {
+        viewedStage = state.bakeStage
+    }
+
     val timings = remember(state.flourGrams, state.loafCount) {
         state.currentTimings()
     }
@@ -100,106 +119,399 @@ fun TimerScreen(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         BakeStageStepper(
-            currentStage = state.bakeStage,
-            strings = strings
+            activeStage = state.bakeStage,
+            viewedStage = viewedStage,
+            strings = strings,
+            onSelectStage = { viewedStage = it }
         )
 
-        when (state.bakeStage) {
-            BakeStage.BULK_FERMENTATION -> {
-                val bulkDurationLabel = ScalingCalculator.formatDurationCompact(timings.bulkMinutes)
-                HeroTimerCard(
-                    state = state,
-                    strings = strings,
-                    bulkDurationMs = timings.bulkDurationMs,
-                    bulkDurationLabel = bulkDurationLabel,
-                    elapsedMs = elapsedMs,
-                    remainingTotalMs = remainingTotalMs,
-                    baseStartTs = baseStartTs,
-                    progressFraction = progressFraction,
-                    nextStep = nextStep,
-                    onStartPause = onStartPause,
-                    onResetClick = onResetClick,
-                    onProceedToFirstShaping = onProceedToFirstShaping
-                )
+        if (viewedStage != state.bakeStage) {
+            ActiveStageReturnBar(
+                activeStageLabel = stageShortLabel(state.bakeStage, strings),
+                strings = strings,
+                onReturn = { viewedStage = state.bakeStage }
+            )
+        }
 
-                ScheduleCard(
-                    state = state,
-                    steps = bulkSteps,
-                    strings = strings,
-                    elapsedMs = elapsedMs,
-                    baseStartTs = baseStartTs,
-                    nextStep = nextStep,
-                    onToggleStep = onToggleStep
+        if (viewedStage == BakeStage.PREPARATION) {
+            RecipeScreen(
+                state = state,
+                strings = strings,
+                onFlourGramsSelected = onFlourGramsSelected,
+                onAdjustFlourGrams = onAdjustFlourGrams,
+                onLoafCountSelected = onLoafCountSelected,
+                onToggleIngredient = onToggleIngredient,
+                onProceedToBulk = onProceedToBulk
+            )
+        } else if (viewedStage != state.bakeStage) {
+            StagePreviewCard(
+                stage = viewedStage,
+                isPastStage = viewedStage.ordinal < state.bakeStage.ordinal,
+                state = state,
+                timings = timings,
+                loafCount = ingredients.loafCount,
+                singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                bulkSteps = bulkSteps,
+                strings = strings,
+                onReturnToActive = { viewedStage = state.bakeStage }
+            )
+        } else {
+            when (state.bakeStage) {
+                BakeStage.PREPARATION -> Unit
+
+                BakeStage.BULK_FERMENTATION -> {
+                    val bulkDurationLabel = ScalingCalculator.formatDurationCompact(timings.bulkMinutes)
+                    HeroTimerCard(
+                        state = state,
+                        strings = strings,
+                        bulkDurationMs = timings.bulkDurationMs,
+                        bulkDurationLabel = bulkDurationLabel,
+                        elapsedMs = elapsedMs,
+                        remainingTotalMs = remainingTotalMs,
+                        baseStartTs = baseStartTs,
+                        progressFraction = progressFraction,
+                        nextStep = nextStep,
+                        onStartPause = onStartPause,
+                        onResetClick = onResetClick,
+                        onProceedToFirstShaping = onProceedToFirstShaping
+                    )
+
+                    ScheduleCard(
+                        state = state,
+                        steps = bulkSteps,
+                        strings = strings,
+                        elapsedMs = elapsedMs,
+                        baseStartTs = baseStartTs,
+                        nextStep = nextStep,
+                        onToggleStep = onToggleStep
+                    )
+                }
+
+                BakeStage.FIRST_SHAPING -> {
+                    FirstShapingCard(
+                        state = state,
+                        strings = strings,
+                        durationMinutes = timings.firstShapingMinutes,
+                        durationMs = timings.firstShapingDurationMs,
+                        elapsedMs = elapsedMs,
+                        remainingMs = remainingTotalMs,
+                        baseStartTs = baseStartTs,
+                        progressFraction = progressFraction,
+                        onStartPause = onStartPause,
+                        onResetClick = onResetClick,
+                        onProceedToSecondShaping = onProceedToSecondShaping
+                    )
+                }
+
+                BakeStage.SECOND_SHAPING -> {
+                    SecondShapingCard(
+                        strings = strings,
+                        loafCount = ingredients.loafCount,
+                        singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                        totalPrepMs = state.totalBakePrepMs(nowMs),
+                        onPutInFridge = onPutInFridge,
+                        onResetClick = onResetClick
+                    )
+                }
+
+                BakeStage.COLD_PROOF -> {
+                    ColdProofChronometerCard(
+                        strings = strings,
+                        fridgeStartTimestamp = state.fridgeStartTimestamp ?: nowMs,
+                        fridgeElapsedMs = state.fridgeElapsedMs(nowMs),
+                        totalPrepMs = state.totalBakePrepMs(nowMs),
+                        onStartBaking = onStartBaking,
+                        onResetClick = onResetClick
+                    )
+                }
+
+                BakeStage.BAKING -> {
+                    OvenBakingCard(
+                        state = state,
+                        strings = strings,
+                        timings = timings,
+                        loafCount = ingredients.loafCount,
+                        singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                        elapsedMs = elapsedMs,
+                        remainingMs = remainingTotalMs,
+                        baseStartTs = baseStartTs,
+                        progressFraction = progressFraction,
+                        onStartPause = onStartPause,
+                        onStartNextOvenPhase = onStartNextOvenPhase,
+                        onFinishBake = onFinishBake,
+                        onResetClick = onResetClick
+                    )
+                }
+
+                BakeStage.COMPLETED -> {
+                    CompletedBakeCard(
+                        strings = strings,
+                        loafCount = ingredients.loafCount,
+                        singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                        totalDoughGrams = ingredients.totalDoughWeightGrams,
+                        totalPrepMs = state.totalBakePrepMs(nowMs),
+                        onStartNewBake = onResetClick
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun stageShortLabel(stage: BakeStage, strings: AppStrings): String = when (stage) {
+    BakeStage.PREPARATION -> strings.stagePrepShort
+    BakeStage.BULK_FERMENTATION -> strings.stageBulkShort
+    BakeStage.FIRST_SHAPING -> strings.stageShape1Short
+    BakeStage.SECOND_SHAPING -> strings.stageShape2Short
+    BakeStage.COLD_PROOF -> strings.stageFridgeShort
+    BakeStage.BAKING -> strings.stageBakeShort
+    BakeStage.COMPLETED -> strings.stageDoneShort
+}
+
+@Composable
+private fun ActiveStageReturnBar(
+    activeStageLabel: String,
+    strings: AppStrings,
+    onReturn: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = colors.accentSoft,
+        border = BorderStroke(1.dp, colors.accentBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onReturn)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                )
+                Text(
+                    text = strings.timelineViewingBanner(activeStageLabel),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.text
                 )
             }
+            Text(
+                text = strings.timelineReturnActiveBtn,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.accent
+            )
+        }
+    }
+}
 
-            BakeStage.FIRST_SHAPING -> {
-                FirstShapingCard(
-                    state = state,
-                    strings = strings,
-                    durationMinutes = timings.firstShapingMinutes,
-                    durationMs = timings.firstShapingDurationMs,
-                    elapsedMs = elapsedMs,
-                    remainingMs = remainingTotalMs,
-                    baseStartTs = baseStartTs,
-                    progressFraction = progressFraction,
-                    onStartPause = onStartPause,
-                    onResetClick = onResetClick,
-                    onProceedToSecondShaping = onProceedToSecondShaping
+@Composable
+private fun StagePreviewCard(
+    stage: BakeStage,
+    isPastStage: Boolean,
+    state: SourdoughState,
+    timings: ScaledTimings,
+    loafCount: Int,
+    singleLoafGrams: Int,
+    bulkSteps: List<FermentationStep>,
+    strings: AppStrings,
+    onReturnToActive: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val tagBg = if (isPastStage) colors.successSoft else colors.surfaceWarm
+    val tagFg = if (isPastStage) colors.success else colors.textMuted
+    val tagText = if (isPastStage) strings.previewCompletedTag else strings.previewStageTag
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = when (stage) {
+                        BakeStage.PREPARATION -> strings.ingredientsTitle
+                        BakeStage.BULK_FERMENTATION -> strings.scheduleTitle
+                        BakeStage.FIRST_SHAPING -> strings.firstShapingTitle
+                        BakeStage.SECOND_SHAPING -> strings.secondShapingTitle
+                        BakeStage.COLD_PROOF -> strings.coldProofTitle
+                        BakeStage.BAKING -> strings.bakingTitle
+                        BakeStage.COMPLETED -> strings.completedTitle
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f)
                 )
+                Surface(shape = CircleShape, color = tagBg) {
+                    Text(
+                        text = tagText.uppercase(),
+                        color = tagFg,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
 
-            BakeStage.SECOND_SHAPING -> {
-                SecondShapingCard(
-                    strings = strings,
-                    loafCount = ingredients.loafCount,
-                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
-                    totalPrepMs = state.totalBakePrepMs(nowMs),
-                    onPutInFridge = onPutInFridge,
-                    onResetClick = onResetClick
-                )
+            when (stage) {
+                BakeStage.BULK_FERMENTATION -> {
+                    val bulkDuration = ScalingCalculator.formatDurationCompact(timings.bulkMinutes)
+                    Text(
+                        text = strings.expectedFinishGenericBulkSub(bulkDuration),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        bulkSteps.forEach { step ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = step.name(state.lang),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.text
+                                )
+                                Text(
+                                    text = step.offsetLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.accent
+                                )
+                            }
+                        }
+                    }
+                }
+
+                BakeStage.FIRST_SHAPING -> {
+                    Text(
+                        text = strings.firstShapingDesc(timings.firstShapingMinutes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
+                }
+
+                BakeStage.SECOND_SHAPING -> {
+                    Text(
+                        text = strings.secondShapingStep1(loafCount, singleLoafGrams),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text
+                    )
+                    Text(
+                        text = strings.secondShapingStep2,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                }
+
+                BakeStage.COLD_PROOF -> {
+                    Text(
+                        text = strings.coldProofWindowLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.accent
+                    )
+                    Text(
+                        text = strings.coldProofDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                }
+
+                BakeStage.BAKING -> {
+                    val phases = listOf(
+                        Triple(strings.ovenPhaseClosedLabel, timings.closedOvenMinutes, timings.closedOvenTempC),
+                        Triple(strings.ovenPhaseOpenLabel, timings.openOvenMinutes, timings.openOvenTempC),
+                        Triple(strings.ovenPhaseUpsideDownLabel, timings.upsideDownMinutes, timings.upsideDownTempC)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        phases.forEach { (label, mins, temp) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.background)
+                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.text
+                                )
+                                Text(
+                                    text = "${mins} min • ${temp}°C",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.accent
+                                )
+                            }
+                        }
+                    }
+                }
+
+                BakeStage.COMPLETED -> {
+                    Text(
+                        text = strings.completedCoolingNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
+                }
+
+                BakeStage.PREPARATION -> Unit
             }
 
-            BakeStage.COLD_PROOF -> {
-                ColdProofChronometerCard(
-                    strings = strings,
-                    fridgeStartTimestamp = state.fridgeStartTimestamp ?: nowMs,
-                    fridgeElapsedMs = state.fridgeElapsedMs(nowMs),
-                    totalPrepMs = state.totalBakePrepMs(nowMs),
-                    onStartBaking = onStartBaking,
-                    onResetClick = onResetClick
-                )
-            }
-
-            BakeStage.BAKING -> {
-                OvenBakingCard(
-                    state = state,
-                    strings = strings,
-                    timings = timings,
-                    loafCount = ingredients.loafCount,
-                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
-                    elapsedMs = elapsedMs,
-                    remainingMs = remainingTotalMs,
-                    baseStartTs = baseStartTs,
-                    progressFraction = progressFraction,
-                    onStartPause = onStartPause,
-                    onStartNextOvenPhase = onStartNextOvenPhase,
-                    onFinishBake = onFinishBake,
-                    onResetClick = onResetClick
-                )
-            }
-
-            BakeStage.COMPLETED -> {
-                CompletedBakeCard(
-                    strings = strings,
-                    loafCount = ingredients.loafCount,
-                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
-                    totalDoughGrams = ingredients.totalDoughWeightGrams,
-                    totalPrepMs = state.totalBakePrepMs(nowMs),
-                    onStartNewBake = onResetClick
+            OutlinedButton(
+                onClick = onReturnToActive,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, colors.accentBorder),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.accentSoft,
+                    contentColor = colors.accent
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = strings.timelineReturnActiveBtn,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -275,11 +587,14 @@ private fun ExpectedFinishCallout(
 
 @Composable
 private fun BakeStageStepper(
-    currentStage: BakeStage,
-    strings: AppStrings
+    activeStage: BakeStage,
+    viewedStage: BakeStage,
+    strings: AppStrings,
+    onSelectStage: (BakeStage) -> Unit
 ) {
     val colors = SourdoughTheme.colors
     val stages = listOf(
+        BakeStage.PREPARATION to strings.stagePrepShort,
         BakeStage.BULK_FERMENTATION to strings.stageBulkShort,
         BakeStage.FIRST_SHAPING to strings.stageShape1Short,
         BakeStage.SECOND_SHAPING to strings.stageShape2Short,
@@ -287,10 +602,17 @@ private fun BakeStageStepper(
         BakeStage.BAKING to strings.stageBakeShort,
         BakeStage.COMPLETED to strings.stageDoneShort
     )
-    val currentIndex = stages.indexOfFirst { it.first == currentStage }.coerceAtLeast(0)
+    val activeIndex = stages.indexOfFirst { it.first == activeStage }.coerceAtLeast(0)
+    val viewedIndex = stages.indexOfFirst { it.first == viewedStage }.coerceAtLeast(0)
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(viewedIndex) {
+        val targetPx = (viewedIndex - 1).coerceAtLeast(0) * 140
+        scrollState.animateScrollTo(targetPx)
+    }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = colors.surface,
         border = BorderStroke(1.dp, colors.border),
         modifier = Modifier.fillMaxWidth()
@@ -298,41 +620,103 @@ private fun BakeStageStepper(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(scrollState)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            stages.forEachIndexed { idx, (_, label) ->
-                val isDone = idx < currentIndex || currentStage == BakeStage.COMPLETED
-                val isCurrent = idx == currentIndex && currentStage != BakeStage.COMPLETED
-                val bg = when {
-                    isDone -> colors.successSoft
-                    isCurrent -> colors.accentSoft
+            stages.forEachIndexed { idx, (stage, label) ->
+                val isDone = idx < activeIndex || activeStage == BakeStage.COMPLETED
+                val isActive = idx == activeIndex && activeStage != BakeStage.COMPLETED
+                val isViewed = stage == viewedStage
+
+                val dotBg = when {
+                    isDone -> colors.success
+                    isActive -> colors.accent
                     else -> colors.surfaceWarm
                 }
-                val fg = when {
+                val dotBorder = when {
                     isDone -> colors.success
-                    isCurrent -> colors.accent
-                    else -> colors.textMuted
-                }
-                val border = when {
-                    isDone -> colors.successBorder
-                    isCurrent -> colors.accentBorder
+                    isActive -> colors.accent
+                    isViewed -> colors.accentBorder
                     else -> colors.border
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = bg,
-                    border = BorderStroke(1.dp, border),
-                    modifier = Modifier.weight(1f)
+                val leftTrackColor = if (idx <= activeIndex) colors.successBorder else colors.border
+                val rightTrackColor = if (idx < activeIndex) colors.successBorder else colors.border
+
+                val containerBg = if (isViewed) colors.accentSoft else Color.Transparent
+                val labelColor = when {
+                    isViewed -> colors.text
+                    isActive -> colors.accent
+                    isDone -> colors.success
+                    else -> colors.textMuted
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(containerBg)
+                        .clickable { onSelectStage(stage) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(2.dp)
+                                .background(if (idx == 0) Color.Transparent else leftTrackColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(dotBg)
+                                .border(1.5.dp, dotBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                isDone -> Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.onSuccess,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                isActive -> Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.onAccent)
+                                )
+                                else -> Text(
+                                    text = (idx + 1).toString(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isViewed) colors.accent else colors.textMuted
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(2.dp)
+                                .background(if (idx == stages.lastIndex) Color.Transparent else rightTrackColor)
+                        )
+                    }
+
                     Text(
                         text = label,
-                        color = fg,
-                        fontSize = 10.sp,
-                        fontWeight = if (isCurrent || isDone) FontWeight.Bold else FontWeight.Medium,
+                        color = labelColor,
+                        fontSize = 11.sp,
+                        fontWeight = if (isViewed || isActive) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
                 }
             }

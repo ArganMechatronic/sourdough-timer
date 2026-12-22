@@ -103,6 +103,7 @@ data class AppStrings(
     val loafSingleWeightReadout: (Int, Int, Int) -> String,
     val scalingLockedNote: String,
     // M3: Stage labels
+    val stagePrepShort: String,
     val stageBulkShort: String,
     val stageShape1Short: String,
     val stageShape2Short: String,
@@ -169,7 +170,22 @@ data class AppStrings(
     val alertOvenOpenTitle: String,
     val alertOvenUpsideDownTitle: String,
     val alertOvenPhaseSub: (Int, Int, String) -> String,
-    val toastStageStarted: String
+    val toastStageStarted: String,
+    // Minimalist Settings & Unified Timeline
+    val settingsTitle: String,
+    val settingsLanguageLabel: String,
+    val settingsThemeLabel: String,
+    val settingsSoundLabel: String,
+    val settingsFeedReminderLabel: String,
+    val settingsFeedTimeAction: (String) -> String,
+    val closeBtn: String,
+    val proceedToBulkBtn: String,
+    val prepMixingTitle: String,
+    val prepBatchSummary: (Int, Int, Int) -> String,
+    val timelineViewingBanner: (String) -> String,
+    val timelineReturnActiveBtn: String,
+    val previewStageTag: String,
+    val previewCompletedTag: String
 ) {
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -188,7 +204,7 @@ object Strings {
         themeLight = "Clair",
         themeDark = "Sombre",
         themeToggleDesc = "Changer le thème",
-        tabTimer = "Minuteur (5h)",
+        tabTimer = "Minuteur",
         tabRecipe = "Recette & Ingrédients",
         ackBtn = "OK, c'est fait",
         silenceBtn = "Couper la sonnerie",
@@ -283,6 +299,7 @@ object Strings {
             }
         },
         scalingLockedNote = "Réinitialisez la cuisson en cours pour modifier la farine ou le nombre de pains.",
+        stagePrepShort = "Prépa",
         stageBulkShort = "Pointage",
         stageShape1Short = "Boule",
         stageShape2Short = "Banneton",
@@ -355,7 +372,27 @@ object Strings {
         alertOvenOpenTitle = "Fin cuisson à découvert !",
         alertOvenUpsideDownTitle = "Cuisson finale terminée !",
         alertOvenPhaseSub = { min, temp, clock -> "Phase ${min} min (${temp}°C) terminée à $clock" },
-        toastStageStarted = "Étape démarrée ! Alarme programmée."
+        toastStageStarted = "Étape démarrée ! Alarme programmée.",
+        settingsTitle = "Réglages",
+        settingsLanguageLabel = "Langue",
+        settingsThemeLabel = "Apparence",
+        settingsSoundLabel = "Son des alarmes",
+        settingsFeedReminderLabel = "Rappel du levain",
+        settingsFeedTimeAction = { hhmm -> "Heure : $hhmm" },
+        closeBtn = "Fermer",
+        proceedToBulkBtn = "Passer au pointage",
+        prepMixingTitle = "Mise en pâte",
+        prepBatchSummary = { flourG, loaves, doughG ->
+            if (loaves > 1) {
+                "${flourG}g farine • $loaves pains • ~${doughG}g"
+            } else {
+                "${flourG}g farine • 1 pain • ~${doughG}g"
+            }
+        },
+        timelineViewingBanner = { activeLabel -> "Étape active : $activeLabel" },
+        timelineReturnActiveBtn = "Revenir",
+        previewStageTag = "Aperçu",
+        previewCompletedTag = "Terminée"
     )
 
     private val en = AppStrings(
@@ -367,7 +404,7 @@ object Strings {
         themeLight = "Light",
         themeDark = "Dark",
         themeToggleDesc = "Switch theme",
-        tabTimer = "Timer (5h)",
+        tabTimer = "Timer",
         tabRecipe = "Recipe & Ingredients",
         ackBtn = "Done",
         silenceBtn = "Silence alarm",
@@ -462,6 +499,7 @@ object Strings {
             }
         },
         scalingLockedNote = "Reset the active bake to change flour weight or loaf count.",
+        stagePrepShort = "Prep",
         stageBulkShort = "Bulk",
         stageShape1Short = "Ball",
         stageShape2Short = "Banneton",
@@ -534,7 +572,27 @@ object Strings {
         alertOvenOpenTitle = "Uncovered bake complete!",
         alertOvenUpsideDownTitle = "Final bake complete!",
         alertOvenPhaseSub = { min, temp, clock -> "${min} min phase (${temp}°C) ended at $clock" },
-        toastStageStarted = "Stage started! Alarm scheduled."
+        toastStageStarted = "Stage started! Alarm scheduled.",
+        settingsTitle = "Settings",
+        settingsLanguageLabel = "Language",
+        settingsThemeLabel = "Appearance",
+        settingsSoundLabel = "Alarm sound",
+        settingsFeedReminderLabel = "Starter feed reminder",
+        settingsFeedTimeAction = { hhmm -> "Time: $hhmm" },
+        closeBtn = "Close",
+        proceedToBulkBtn = "Continue to Bulk",
+        prepMixingTitle = "Mixing & Starter",
+        prepBatchSummary = { flourG, loaves, doughG ->
+            if (loaves > 1) {
+                "${flourG}g flour • $loaves loaves • ~${doughG}g"
+            } else {
+                "${flourG}g flour • 1 loaf • ~${doughG}g"
+            }
+        },
+        timelineViewingBanner = { activeLabel -> "Active step: $activeLabel" },
+        timelineReturnActiveBtn = "Return",
+        previewStageTag = "Preview",
+        previewCompletedTag = "Completed"
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

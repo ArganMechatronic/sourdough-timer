@@ -21,10 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.i18n.AppStrings
@@ -67,7 +67,7 @@ fun RecipeScreen(
     onAdjustFlourGrams: (Int) -> Unit,
     onLoafCountSelected: (Int) -> Unit,
     onToggleIngredient: (String) -> Unit,
-    onJumpToTimer: () -> Unit,
+    onProceedToBulk: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SourdoughTheme.colors
@@ -78,8 +78,10 @@ fun RecipeScreen(
     val calculatedIng = remember(state.flourGrams, state.loafCount) {
         ScalingCalculator.ingredients(state.flourGrams, state.loafCount)
     }
-    val recipeSteps = remember(state.flourGrams, state.loafCount, state.lang) {
+    // Only pre-bulk mixing steps (1..3); steps 4..8 are live stages on the timeline
+    val mixingSteps = remember(state.flourGrams, state.loafCount, state.lang) {
         ScalingCalculator.scaledRecipeSteps(state.flourGrams, state.loafCount, state.lang)
+            .filter { it.num <= 3 }
     }
 
     var flourInputText by remember { mutableStateOf(state.flourGrams.toString()) }
@@ -103,7 +105,7 @@ fun RecipeScreen(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Ingredients & Scaling Card
         Surface(
@@ -119,242 +121,229 @@ fun RecipeScreen(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = strings.ingredientsTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text
-                    )
-                    Text(
-                        text = strings.ingredientsHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.ingredientsTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text
+                        )
+                        Text(
+                            text = if (scalingLocked) {
+                                strings.prepBatchSummary(
+                                    calculatedIng.flourGrams,
+                                    calculatedIng.loafCount,
+                                    calculatedIng.totalDoughWeightGrams
+                                )
+                            } else {
+                                strings.ingredientsHint
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (scalingLocked) FontWeight.SemiBold else FontWeight.Normal,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (scalingLocked) colors.accent else colors.textMuted
+                        )
+                    }
                 }
 
-                // Quick-select flour presets (500g, 600g, 1000g, 1500g)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.flourAmountLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.text
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ScalingCalculator.FLOUR_PRESETS.forEach { preset ->
-                            ScaleChip(
-                                label = "${preset}g",
-                                selected = state.flourGrams == preset,
-                                enabled = !scalingLocked,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onFlourGramsSelected(preset)
-                                }
-                            )
-                        }
-                    }
-
-                    // Buffered custom flour input + -50g / +50g steppers
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onAdjustFlourGrams(-ScalingCalculator.FLOUR_STEP_GRAMS)
-                            },
-                            enabled = !scalingLocked && state.flourGrams > ScalingCalculator.MIN_FLOUR_GRAMS,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.border),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.surfaceWarm,
-                                contentColor = colors.text
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("-50g", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedTextField(
-                            value = flourInputText,
-                            onValueChange = { raw ->
-                                if (raw.length <= 5 && raw.all { it.isDigit() }) {
-                                    flourInputText = raw
-                                }
-                            },
-                            enabled = !scalingLocked,
-                            singleLine = true,
-                            placeholder = { Text(strings.flourInputHint, fontSize = 12.sp) },
-                            suffix = { Text("g", color = colors.textMuted) },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    commitFlourInput()
-                                    focusManager.clearFocus()
-                                }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.accent,
-                                unfocusedBorderColor = colors.border,
-                                focusedTextColor = colors.text,
-                                unfocusedTextColor = colors.text,
-                                disabledBorderColor = colors.border,
-                                disabledTextColor = colors.textMuted
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { focusState ->
-                                    if (wasFocused && !focusState.isFocused) {
-                                        commitFlourInput()
-                                    }
-                                    wasFocused = focusState.isFocused
-                                }
+                // Only show scaling controls when editable (before bake timer starts)
+                if (!scalingLocked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings.flourAmountLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.text
                         )
 
-                        OutlinedButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onAdjustFlourGrams(ScalingCalculator.FLOUR_STEP_GRAMS)
-                            },
-                            enabled = !scalingLocked && state.flourGrams < ScalingCalculator.MAX_FLOUR_GRAMS,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.border),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.surfaceWarm,
-                                contentColor = colors.text
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.height(48.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("+50g", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                // Loaf count stepper & single-loaf dough weight readout
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.surfaceWarm,
-                    border = BorderStroke(1.dp, colors.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = strings.loafCountLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.text
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onLoafCountSelected(state.loafCount - 1) },
-                                    enabled = !scalingLocked && state.loafCount > ScalingCalculator.MIN_LOAF_COUNT,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.surface,
-                                        contentColor = colors.text
-                                    ),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Remove,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                Text(
-                                    text = state.loafCount.toString(),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = colors.text
+                            ScalingCalculator.FLOUR_PRESETS.forEach { preset ->
+                                ScaleChip(
+                                    label = "${preset}g",
+                                    selected = state.flourGrams == preset,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onFlourGramsSelected(preset)
+                                    }
                                 )
-
-                                OutlinedButton(
-                                    onClick = { onLoafCountSelected(state.loafCount + 1) },
-                                    enabled = !scalingLocked && state.loafCount < ScalingCalculator.MAX_LOAF_COUNT,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.surface,
-                                        contentColor = colors.text
-                                    ),
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
                             }
                         }
 
-                        Text(
-                            text = strings.loafSingleWeightReadout(
-                                calculatedIng.loafCount,
-                                calculatedIng.singleLoafDoughWeightGrams,
-                                calculatedIng.totalDoughWeightGrams
-                            ),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colors.accent
-                        )
-                    }
-                }
-
-                if (scalingLocked) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.accentSoft,
-                        border = BorderStroke(1.dp, colors.accentBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(16.dp)
+                            OutlinedButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onAdjustFlourGrams(-ScalingCalculator.FLOUR_STEP_GRAMS)
+                                },
+                                enabled = state.flourGrams > ScalingCalculator.MIN_FLOUR_GRAMS,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = colors.surfaceWarm,
+                                    contentColor = colors.text
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("-50g", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedTextField(
+                                value = flourInputText,
+                                onValueChange = { raw ->
+                                    if (raw.length <= 5 && raw.all { it.isDigit() }) {
+                                        flourInputText = raw
+                                    }
+                                },
+                                singleLine = true,
+                                placeholder = { Text(strings.flourInputHint, fontSize = 12.sp) },
+                                suffix = { Text("g", color = colors.textMuted) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        commitFlourInput()
+                                        focusManager.clearFocus()
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = colors.accent,
+                                    unfocusedBorderColor = colors.border,
+                                    focusedTextColor = colors.text,
+                                    unfocusedTextColor = colors.text
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { focusState ->
+                                        if (wasFocused && !focusState.isFocused) {
+                                            commitFlourInput()
+                                        }
+                                        wasFocused = focusState.isFocused
+                                    }
                             )
+
+                            OutlinedButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onAdjustFlourGrams(ScalingCalculator.FLOUR_STEP_GRAMS)
+                                },
+                                enabled = state.flourGrams < ScalingCalculator.MAX_FLOUR_GRAMS,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = colors.surfaceWarm,
+                                    contentColor = colors.text
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("+50g", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    // Loaf count stepper & dough weight readout
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.surfaceWarm,
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = strings.loafCountLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.text
+                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onLoafCountSelected(state.loafCount - 1) },
+                                        enabled = state.loafCount > ScalingCalculator.MIN_LOAF_COUNT,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, colors.border),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.surface,
+                                            contentColor = colors.text
+                                        ),
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Remove,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+
+                                    Text(
+                                        text = state.loafCount.toString(),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = colors.text
+                                    )
+
+                                    OutlinedButton(
+                                        onClick = { onLoafCountSelected(state.loafCount + 1) },
+                                        enabled = state.loafCount < ScalingCalculator.MAX_LOAF_COUNT,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, colors.border),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.surface,
+                                            contentColor = colors.text
+                                        ),
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
                             Text(
-                                text = strings.scalingLockedNote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.text
+                                text = strings.loafSingleWeightReadout(
+                                    calculatedIng.loafCount,
+                                    calculatedIng.singleLoafDoughWeightGrams,
+                                    calculatedIng.totalDoughWeightGrams
+                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.accent
                             )
                         }
                     }
@@ -378,9 +367,9 @@ fun RecipeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Checkbox(
                                     checked = isChecked,
@@ -417,7 +406,7 @@ fun RecipeScreen(
             }
         }
 
-        // Preparation Steps Card
+        // Compact Mixing & Starter Card (pre-bulk steps only)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = colors.surface,
@@ -429,57 +418,47 @@ fun RecipeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = strings.prepTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text
-                    )
-                    Text(
-                        text = strings.prepHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted
-                    )
-                }
+                Text(
+                    text = strings.prepMixingTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    recipeSteps.forEach { step ->
-                        val bg = if (step.highlight) colors.accentSoft else colors.background
-                        val border = if (step.highlight) colors.accentBorder else colors.border
-
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mixingSteps.forEach { step ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = bg,
-                            border = BorderStroke(1.dp, border),
+                            color = colors.background,
+                            border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(24.dp)
                                         .clip(CircleShape)
-                                        .background(colors.accent),
+                                        .background(colors.accentSoft),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = step.num.toString(),
-                                        color = colors.onAccent,
-                                        fontSize = 13.sp,
+                                        color = colors.accent,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = step.title(state.lang),
@@ -488,35 +467,9 @@ fun RecipeScreen(
                                     )
                                     Text(
                                         text = step.body(state.lang),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = colors.textMuted
                                     )
-
-                                    if (step.highlight) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Button(
-                                            onClick = onJumpToTimer,
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.accent,
-                                                contentColor = colors.onAccent
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                            modifier = Modifier.height(38.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Timer,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = strings.goToTimer,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -525,30 +478,32 @@ fun RecipeScreen(
             }
         }
 
-        // Primary CTA to proceed from Recipe & Ingredients into the Bake Timer
-        Button(
-            onClick = onJumpToTimer,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accent,
-                contentColor = colors.onAccent
-            ),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Timer,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.goToTimer,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
+        // Primary CTA when Prep is the active stage
+        if (state.bakeStage == BakeStage.PREPARATION) {
+            Button(
+                onClick = onProceedToBulk,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = strings.proceedToBulkBtn,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -557,21 +512,19 @@ fun RecipeScreen(
 private fun ScaleChip(
     label: String,
     selected: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
     if (selected) {
         Button(
             onClick = onClick,
-            enabled = enabled,
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
                 contentColor = colors.onAccent
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            modifier = Modifier.height(38.dp)
+            modifier = Modifier.height(36.dp)
         ) {
             Text(
                 text = label,
@@ -582,7 +535,6 @@ private fun ScaleChip(
     } else {
         OutlinedButton(
             onClick = onClick,
-            enabled = enabled,
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, colors.border),
             colors = ButtonDefaults.outlinedButtonColors(
@@ -590,7 +542,7 @@ private fun ScaleChip(
                 contentColor = colors.text
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            modifier = Modifier.height(38.dp)
+            modifier = Modifier.height(36.dp)
         ) {
             Text(
                 text = label,

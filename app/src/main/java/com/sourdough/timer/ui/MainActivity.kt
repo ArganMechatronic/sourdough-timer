@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
@@ -51,8 +50,6 @@ import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.components.ActiveAlertBanner
 import com.sourdough.timer.ui.components.AppHeader
-import com.sourdough.timer.ui.components.SegmentedTabs
-import com.sourdough.timer.ui.screens.RecipeScreen
 import com.sourdough.timer.ui.screens.TimerScreen
 import com.sourdough.timer.ui.theme.DarkSourdoughColors
 import com.sourdough.timer.ui.theme.LightSourdoughColors
@@ -162,7 +159,7 @@ private fun SourdoughAppRoot(
                     .fillMaxWidth()
                     .widthIn(max = 700.dp)
                     .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 AppHeader(
                     strings = strings,
@@ -173,15 +170,9 @@ private fun SourdoughAppRoot(
                     feedReminderHour = state.feedReminderHour,
                     feedReminderMinute = state.feedReminderMinute,
                     onLanguageSelected = viewModel::setLanguage,
-                    onCycleThemeMode = viewModel::cycleThemeMode,
+                    onThemeModeSelected = viewModel::setThemeMode,
                     onToggleMute = viewModel::toggleMute,
                     onUpdateFeedReminder = viewModel::updateFeedReminder
-                )
-
-                SegmentedTabs(
-                    strings = strings,
-                    activeTab = state.activeTab,
-                    onTabSelected = viewModel::setActiveTab
                 )
 
                 val activeTarget = state.activeAlertId?.let { resolveAlarmTarget(it, state) }
@@ -194,48 +185,38 @@ private fun SourdoughAppRoot(
                     onSilence = viewModel::silenceActiveAlert
                 )
 
-                when (state.activeTab) {
-                    AppTab.RECIPE -> {
-                        RecipeScreen(
-                            state = state,
-                            strings = strings,
-                            onFlourGramsSelected = viewModel::setFlourGrams,
-                            onAdjustFlourGrams = viewModel::adjustFlourGrams,
-                            onLoafCountSelected = viewModel::setLoafCount,
-                            onToggleIngredient = viewModel::toggleIngredient,
-                            onJumpToTimer = { viewModel.setActiveTab(AppTab.TIMER) }
+                TimerScreen(
+                    state = state,
+                    nowMs = nowMs,
+                    strings = strings,
+                    onFlourGramsSelected = viewModel::setFlourGrams,
+                    onAdjustFlourGrams = viewModel::adjustFlourGrams,
+                    onLoafCountSelected = viewModel::setLoafCount,
+                    onToggleIngredient = viewModel::toggleIngredient,
+                    onProceedToBulk = viewModel::proceedToBulkFermentation,
+                    onStartPause = {
+                        viewModel.startOrPauseTimer(
+                            onRequestReset = { showResetDialog = true }
                         )
-                    }
-                    AppTab.TIMER -> {
-                        TimerScreen(
-                            state = state,
-                            nowMs = nowMs,
-                            strings = strings,
-                            onStartPause = {
-                                viewModel.startOrPauseTimer(
-                                    onRequestReset = { showResetDialog = true }
-                                )
-                            },
-                            onResetClick = {
-                                if (state.status == TimerStatus.IDLE &&
-                                    state.bakeStage == BakeStage.BULK_FERMENTATION &&
-                                    state.checkedIds.isEmpty()
-                                ) {
-                                    viewModel.notifyAlreadyZero()
-                                } else {
-                                    showResetDialog = true
-                                }
-                            },
-                            onToggleStep = viewModel::toggleStepChecked,
-                            onProceedToFirstShaping = viewModel::proceedToFirstShaping,
-                            onProceedToSecondShaping = viewModel::proceedToSecondShaping,
-                            onPutInFridge = viewModel::putInFridgeStartChronometer,
-                            onStartBaking = viewModel::startBaking,
-                            onStartNextOvenPhase = viewModel::startNextOvenPhase,
-                            onFinishBake = viewModel::finishBake
-                        )
-                    }
-                }
+                    },
+                    onResetClick = {
+                        if (state.status == TimerStatus.IDLE &&
+                            state.bakeStage == BakeStage.PREPARATION &&
+                            state.checkedIds.isEmpty()
+                        ) {
+                            viewModel.notifyAlreadyZero()
+                        } else {
+                            showResetDialog = true
+                        }
+                    },
+                    onToggleStep = viewModel::toggleStepChecked,
+                    onProceedToFirstShaping = viewModel::proceedToFirstShaping,
+                    onProceedToSecondShaping = viewModel::proceedToSecondShaping,
+                    onPutInFridge = viewModel::putInFridgeStartChronometer,
+                    onStartBaking = viewModel::startBaking,
+                    onStartNextOvenPhase = viewModel::startNextOvenPhase,
+                    onFinishBake = viewModel::finishBake
+                )
             }
         }
     }

@@ -4,6 +4,7 @@ import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.i18n.Strings
 
 enum class BakeStage(val code: String) {
+    PREPARATION("preparation"),
     BULK_FERMENTATION("bulk_fermentation"),
     FIRST_SHAPING("first_shaping"),
     SECOND_SHAPING("second_shaping"),
@@ -13,12 +14,13 @@ enum class BakeStage(val code: String) {
 
     companion object {
         fun fromCode(code: String?): BakeStage = when (code) {
+            "bulk_fermentation" -> BULK_FERMENTATION
             "first_shaping" -> FIRST_SHAPING
             "second_shaping" -> SECOND_SHAPING
             "cold_proof" -> COLD_PROOF
             "baking" -> BAKING
             "completed" -> COMPLETED
-            else -> BULK_FERMENTATION
+            else -> PREPARATION
         }
     }
 }
@@ -177,6 +179,6 @@ fun activeStageDurationMs(state: SourdoughState): Long {
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.ovenDurationMs(state.ovenPhase)
-        BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
+        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
     }
 }

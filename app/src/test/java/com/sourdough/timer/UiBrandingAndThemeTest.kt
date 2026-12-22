@@ -2,6 +2,7 @@ package com.sourdough.timer
 
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
+import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.ThemeMode
@@ -62,6 +63,7 @@ class UiBrandingAndThemeTest {
         )
         val resetState = runningOnTimer.afterReset()
         assertEquals(AppTab.RECIPE, resetState.activeTab)
+        assertEquals(BakeStage.PREPARATION, resetState.bakeStage)
         assertEquals(ThemeMode.DARK, resetState.themeMode)
         assertEquals(com.sourdough.timer.data.TimerStatus.IDLE, resetState.status)
         assertEquals(null, resetState.startTimestamp)

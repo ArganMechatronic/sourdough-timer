@@ -232,6 +232,11 @@ class AcceptanceR1R2R3Test {
         val alarmActivity = File(mainDir, "java/com/sourdough/timer/ui/AlarmActivity.kt").readText()
         assertTrue(alarmActivity.contains("state.themeMode"))
 
+        val mainActivity = File(mainDir, "java/com/sourdough/timer/ui/MainActivity.kt").readText()
+        // Unified timeline removes dual SegmentedTabs chrome and consolidates settings
+        assertFalse(mainActivity.contains("SegmentedTabs"))
+        assertTrue(headerAndTabs.contains("SettingsDialog"))
+
         // Highlighted Expected Finish callout used across stages
         assertTrue(timerScreen.contains("ExpectedFinishCallout"))
     }
@@ -262,7 +267,7 @@ class AcceptanceR1R2R3Test {
 
         val reset = midBake.afterReset()
         assertEquals(AppTab.RECIPE, reset.activeTab)
-        assertEquals(BakeStage.BULK_FERMENTATION, reset.bakeStage)
+        assertEquals(BakeStage.PREPARATION, reset.bakeStage)
         assertEquals(OvenPhase.CLOSED, reset.ovenPhase)
         assertNull(reset.fridgeStartTimestamp)
         assertEquals(0L, reset.accumulatedPrepMs)

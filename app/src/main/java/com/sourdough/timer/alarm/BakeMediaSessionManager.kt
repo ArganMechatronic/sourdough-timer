@@ -32,7 +32,7 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
     val tr = Strings.forLang(state.lang)
 
     when (state.bakeStage) {
-        BakeStage.COMPLETED -> {
+        BakeStage.PREPARATION, BakeStage.COMPLETED -> {
             return OngoingBakeSummary(
                 isActive = false,
                 isRunning = false,

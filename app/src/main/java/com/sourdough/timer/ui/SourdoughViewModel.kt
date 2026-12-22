@@ -167,6 +167,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
+            BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF,
             BakeStage.COMPLETED -> Unit
@@ -352,6 +353,28 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             TimerStatus.FINISHED -> {
                 onRequestReset()
             }
+        }
+    }
+
+    fun proceedToBulkFermentation() {
+        val current = state.value
+        if (current.bakeStage != BakeStage.PREPARATION) return
+        val now = System.currentTimeMillis()
+
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                if (s.bakeStage != BakeStage.PREPARATION) return@updateState s
+                s.copy(
+                    bakeStage = BakeStage.BULK_FERMENTATION,
+                    status = TimerStatus.IDLE,
+                    startTimestamp = null,
+                    pausedElapsedMs = 0L,
+                    checkedIds = emptySet(),
+                    triggeredIds = emptySet(),
+                    activeAlertId = null
+                )
+            }
+            syncOngoingBakeNotification(updated, now)
         }
     }
 

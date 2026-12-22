@@ -63,7 +63,7 @@ class AlarmScheduler(private val context: Context) {
                     }
                 }
             }
-            BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> Unit
+            BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> Unit
         }
     }
 
