@@ -3,8 +3,8 @@ package com.sourdough.timer.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughDataStore
-import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimerStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +21,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
             return
         }
 
-        val stepId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val targetId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
 
         if (action == NotificationHelper.ACTION_ACK_STEP ||
             action == NotificationHelper.ACTION_SILENCE_ALARM
@@ -37,7 +37,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 when (action) {
                     NotificationHelper.ACTION_ACK_STEP -> {
                         val updated = dataStore.updateState { state ->
-                            val newChecked = if (stepId > 0) state.checkedIds + stepId else state.checkedIds
+                            val newChecked = if (targetId > 0) state.checkedIds + targetId else state.checkedIds
                             state.copy(
                                 checkedIds = newChecked,
                                 activeAlertId = null
@@ -61,10 +61,19 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         )
                         val scheduler = AlarmScheduler(appContext)
                         val updated = dataStore.updateState { state ->
+                            if (state.bakeStage !in setOf(
+                                    BakeStage.BULK_FERMENTATION,
+                                    BakeStage.FIRST_SHAPING,
+                                    BakeStage.BAKING
+                                )
+                            ) {
+                                return@updateState state
+                            }
+                            val stageDurationMs = state.currentStageDurationMs()
                             when (state.status) {
                                 TimerStatus.RUNNING -> {
                                     if (hasExpected && !expectedRunning) return@updateState state
-                                    val elapsed = state.elapsedMs(nowMs).coerceIn(0L, TOTAL_MS)
+                                    val elapsed = state.currentStageElapsedMs(nowMs).coerceIn(0L, stageDurationMs)
                                     state.copy(
                                         status = TimerStatus.PAUSED,
                                         pausedElapsedMs = elapsed

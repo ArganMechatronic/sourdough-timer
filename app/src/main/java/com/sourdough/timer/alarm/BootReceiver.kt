@@ -3,10 +3,12 @@ package com.sourdough.timer.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.sourdough.timer.data.FERMENTATION_STEPS
+import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughDataStore
-import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimerStatus
+import com.sourdough.timer.data.activeStageDurationMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -33,29 +35,89 @@ class BootReceiver : BroadcastReceiver() {
                 }
 
                 val recoveredState = if (current.status == TimerStatus.RUNNING && current.startTimestamp != null) {
-                    val elapsedMs = current.elapsedMs(nowMs)
-                    val passedStepIds = FERMENTATION_STEPS
-                        .filter { elapsedMs >= it.offsetMs }
-                        .map { it.id }
-                        .toSet()
-
-                    val updated = dataStore.updateState { state ->
-                        val mergedTriggered = state.triggeredIds + passedStepIds
-                        if (elapsedMs >= TOTAL_MS) {
-                            state.copy(
-                                status = TimerStatus.FINISHED,
-                                pausedElapsedMs = TOTAL_MS,
-                                triggeredIds = mergedTriggered
+                    when (current.bakeStage) {
+                        BakeStage.BULK_FERMENTATION -> {
+                            val bulkSteps = ScalingCalculator.scaledBulkSteps(
+                                current.flourGrams,
+                                current.loafCount
                             )
-                        } else {
-                            state.copy(triggeredIds = mergedTriggered)
-                        }
-                    }
+                            val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(
+                                current.flourGrams,
+                                current.loafCount
+                            )
+                            val elapsedMs = current.currentStageElapsedMs(nowMs)
+                            val passedStepIds = bulkSteps
+                                .filter { elapsedMs >= it.offsetMs }
+                                .map { it.id }
+                                .toSet()
 
-                    if (updated.status == TimerStatus.RUNNING) {
-                        scheduler.scheduleAlarmsForState(updated, nowMs)
+                            val updated = dataStore.updateState { state ->
+                                val mergedTriggered = state.triggeredIds + passedStepIds
+                                if (elapsedMs >= bulkDurationMs) {
+                                    state.copy(
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = bulkDurationMs,
+                                        triggeredIds = mergedTriggered
+                                    )
+                                } else {
+                                    state.copy(triggeredIds = mergedTriggered)
+                                }
+                            }
+
+                            if (updated.status == TimerStatus.RUNNING) {
+                                scheduler.scheduleAlarmsForState(updated, nowMs)
+                            }
+                            updated
+                        }
+
+                        BakeStage.FIRST_SHAPING -> {
+                            val stageDurationMs = activeStageDurationMs(current)
+                            val elapsedMs = current.currentStageElapsedMs(nowMs)
+                            val targetId = BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
+                            val updated = if (elapsedMs >= stageDurationMs) {
+                                dataStore.updateState { state ->
+                                    state.copy(
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = stageDurationMs,
+                                        triggeredIds = state.triggeredIds + targetId,
+                                        activeAlertId = if (targetId !in state.checkedIds) targetId else state.activeAlertId
+                                    )
+                                }
+                            } else {
+                                current
+                            }
+                            if (updated.status == TimerStatus.RUNNING) {
+                                scheduler.scheduleAlarmsForState(updated, nowMs)
+                            }
+                            updated
+                        }
+
+                        BakeStage.BAKING -> {
+                            val stageDurationMs = activeStageDurationMs(current)
+                            val elapsedMs = current.currentStageElapsedMs(nowMs)
+                            val targetId = BakeAlarmTarget.phaseTargetId(current.ovenPhase)
+                            val updated = if (elapsedMs >= stageDurationMs) {
+                                dataStore.updateState { state ->
+                                    state.copy(
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = stageDurationMs,
+                                        triggeredIds = state.triggeredIds + targetId,
+                                        activeAlertId = if (targetId !in state.checkedIds) targetId else state.activeAlertId
+                                    )
+                                }
+                            } else {
+                                current
+                            }
+                            if (updated.status == TimerStatus.RUNNING) {
+                                scheduler.scheduleAlarmsForState(updated, nowMs)
+                            }
+                            updated
+                        }
+
+                        BakeStage.SECOND_SHAPING,
+                        BakeStage.COLD_PROOF,
+                        BakeStage.COMPLETED -> current
                     }
-                    updated
                 } else {
                     current
                 }

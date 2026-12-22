@@ -18,8 +18,7 @@ import androidx.core.content.ContextCompat
 import com.sourdough.timer.R
 import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.data.AppLanguage
-import com.sourdough.timer.data.FermentationStep
-import com.sourdough.timer.data.TimeFormatting
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.AlarmActivity
 import com.sourdough.timer.ui.MainActivity
@@ -124,7 +123,7 @@ object NotificationHelper {
 
     fun buildAlarmNotification(
         context: Context,
-        step: FermentationStep,
+        target: BakeAlarmTarget,
         scheduledAtMs: Long,
         lang: AppLanguage,
         muted: Boolean,
@@ -134,12 +133,8 @@ object NotificationHelper {
         val tr = Strings.forLang(lang)
         val channelId = if (muted) SILENT_ALARM_CHANNEL_ID else ALARM_CHANNEL_ID
 
-        val title = if (step.id == 8) {
-            tr.alertFinalTitle
-        } else {
-            tr.alertStepTitle(step.name(lang))
-        }
-        val subtitle = tr.alertSub(step.offsetLabel, TimeFormatting.formatClock(scheduledAtMs))
+        val title = target.alertTitle(lang, tr)
+        val subtitle = target.alertSubtitle(scheduledAtMs, lang, tr)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -153,34 +148,34 @@ object NotificationHelper {
 
         val fullScreenIntent = Intent(context, AlarmActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_STEP_ID, step.id)
+            putExtra(EXTRA_STEP_ID, target.id)
             putExtra(EXTRA_SCHEDULED_AT, scheduledAtMs)
         }
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
-            200 + step.id,
+            200 + target.id,
             fullScreenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val ackIntent = Intent(context, AlarmActionReceiver::class.java).apply {
             action = ACTION_ACK_STEP
-            putExtra(EXTRA_STEP_ID, step.id)
+            putExtra(EXTRA_STEP_ID, target.id)
         }
         val ackPendingIntent = PendingIntent.getBroadcast(
             context,
-            300 + step.id,
+            300 + target.id,
             ackIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val silenceIntent = Intent(context, AlarmActionReceiver::class.java).apply {
             action = ACTION_SILENCE_ALARM
-            putExtra(EXTRA_STEP_ID, step.id)
+            putExtra(EXTRA_STEP_ID, target.id)
         }
         val silencePendingIntent = PendingIntent.getBroadcast(
             context,
-            400 + step.id,
+            400 + target.id,
             silenceIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -213,7 +208,7 @@ object NotificationHelper {
 
     fun showFallbackNotification(
         context: Context,
-        step: FermentationStep,
+        target: BakeAlarmTarget,
         scheduledAtMs: Long,
         lang: AppLanguage,
         muted: Boolean
@@ -221,7 +216,7 @@ object NotificationHelper {
         if (!canPostNotifications(context)) return
         val notification = buildAlarmNotification(
             context = context,
-            step = step,
+            target = target,
             scheduledAtMs = scheduledAtMs,
             lang = lang,
             muted = muted,

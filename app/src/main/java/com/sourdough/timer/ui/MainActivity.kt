@@ -44,9 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sourdough.timer.data.AppTab
+import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
-import com.sourdough.timer.data.findStepById
+import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.components.ActiveAlertBanner
 import com.sourdough.timer.ui.components.AppHeader
@@ -183,9 +184,9 @@ private fun SourdoughAppRoot(
                     onTabSelected = viewModel::setActiveTab
                 )
 
-                val activeStep = state.activeAlertId?.let { findStepById(it) }
+                val activeTarget = state.activeAlertId?.let { resolveAlarmTarget(it, state) }
                 ActiveAlertBanner(
-                    activeStep = activeStep,
+                    activeTarget = activeTarget,
                     baseStartTs = state.effectiveStartTimestamp(nowMs),
                     lang = state.lang,
                     strings = strings,
@@ -198,7 +199,9 @@ private fun SourdoughAppRoot(
                         RecipeScreen(
                             state = state,
                             strings = strings,
-                            onScaleSelected = viewModel::setScale,
+                            onFlourGramsSelected = viewModel::setFlourGrams,
+                            onAdjustFlourGrams = viewModel::adjustFlourGrams,
+                            onLoafCountSelected = viewModel::setLoafCount,
                             onToggleIngredient = viewModel::toggleIngredient,
                             onJumpToTimer = { viewModel.setActiveTab(AppTab.TIMER) }
                         )
@@ -214,13 +217,22 @@ private fun SourdoughAppRoot(
                                 )
                             },
                             onResetClick = {
-                                if (state.status == TimerStatus.IDLE && state.checkedIds.isEmpty()) {
+                                if (state.status == TimerStatus.IDLE &&
+                                    state.bakeStage == BakeStage.BULK_FERMENTATION &&
+                                    state.checkedIds.isEmpty()
+                                ) {
                                     viewModel.notifyAlreadyZero()
                                 } else {
                                     showResetDialog = true
                                 }
                             },
-                            onToggleStep = viewModel::toggleStepChecked
+                            onToggleStep = viewModel::toggleStepChecked,
+                            onProceedToFirstShaping = viewModel::proceedToFirstShaping,
+                            onProceedToSecondShaping = viewModel::proceedToSecondShaping,
+                            onPutInFridge = viewModel::putInFridgeStartChronometer,
+                            onStartBaking = viewModel::startBaking,
+                            onStartNextOvenPhase = viewModel::startNextOvenPhase,
+                            onFinishBake = viewModel::finishBake
                         )
                     }
                 }

@@ -18,7 +18,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.content.ContextCompat
 import com.sourdough.timer.data.AppLanguage
-import com.sourdough.timer.data.findStepById
+import com.sourdough.timer.data.ScalingCalculator
+import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.resolveAlarmTarget
 import kotlin.concurrent.thread
 
 class AlarmPlaybackService : Service() {
@@ -64,9 +66,14 @@ class AlarmPlaybackService : Service() {
             return START_NOT_STICKY
         }
 
-        val stepId = safeIntent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
-        val step = findStepById(stepId)
-        if (step == null) {
+        val targetId = safeIntent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val flourGrams = safeIntent.getIntExtra(EXTRA_FLOUR_GRAMS, ScalingCalculator.DEFAULT_FLOUR_GRAMS)
+        val loafCount = safeIntent.getIntExtra(EXTRA_LOAF_COUNT, ScalingCalculator.DEFAULT_LOAF_COUNT)
+        val target = resolveAlarmTarget(
+            targetId,
+            SourdoughState(flourGrams = flourGrams, loafCount = loafCount)
+        )
+        if (target == null) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -80,7 +87,7 @@ class AlarmPlaybackService : Service() {
 
         val notification = NotificationHelper.buildAlarmNotification(
             context = this,
-            step = step,
+            target = target,
             scheduledAtMs = scheduledAtMs,
             lang = lang,
             muted = muted,
@@ -100,7 +107,7 @@ class AlarmPlaybackService : Service() {
         stopPlaybackOnly()
         if (!muted) {
             requestAlarmAudioFocus()
-            startAlarmAudio(isFinal = step.id == 8)
+            startAlarmAudio(isFinal = target.playsFinalChime)
             startVibration()
             mainHandler.removeCallbacks(autoStopRunnable)
             mainHandler.postDelayed(autoStopRunnable, AUTO_SILENCE_MS)
@@ -265,6 +272,8 @@ class AlarmPlaybackService : Service() {
     companion object {
         const val ACTION_START = "com.sourdough.timer.alarm.ACTION_START"
         const val ACTION_STOP = "com.sourdough.timer.alarm.ACTION_STOP"
+        const val EXTRA_FLOUR_GRAMS = "extra_flour_grams"
+        const val EXTRA_LOAF_COUNT = "extra_loaf_count"
         private const val AUTO_SILENCE_MS = 5 * 60_000L
 
         fun start(
@@ -272,7 +281,9 @@ class AlarmPlaybackService : Service() {
             stepId: Int,
             scheduledAtMs: Long,
             muted: Boolean,
-            lang: AppLanguage
+            lang: AppLanguage,
+            flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
+            loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT
         ) {
             val intent = Intent(context, AlarmPlaybackService::class.java).apply {
                 action = ACTION_START
@@ -280,6 +291,8 @@ class AlarmPlaybackService : Service() {
                 putExtra(NotificationHelper.EXTRA_SCHEDULED_AT, scheduledAtMs)
                 putExtra(NotificationHelper.EXTRA_MUTED, muted)
                 putExtra(NotificationHelper.EXTRA_LANG, lang.code)
+                putExtra(EXTRA_FLOUR_GRAMS, flourGrams)
+                putExtra(EXTRA_LOAF_COUNT, loafCount)
             }
             ContextCompat.startForegroundService(context, intent)
         }

@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -34,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,10 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sourdough.timer.data.FERMENTATION_STEPS
+import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.FermentationStep
+import com.sourdough.timer.data.OvenPhase
+import com.sourdough.timer.data.ScaledTimings
+import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
-import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
@@ -60,40 +68,275 @@ fun TimerScreen(
     onStartPause: () -> Unit,
     onResetClick: () -> Unit,
     onToggleStep: (Int) -> Unit,
+    onProceedToFirstShaping: () -> Unit,
+    onProceedToSecondShaping: () -> Unit,
+    onPutInFridge: () -> Unit,
+    onStartBaking: () -> Unit,
+    onStartNextOvenPhase: () -> Unit,
+    onFinishBake: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val elapsedMs = state.elapsedMs(nowMs).coerceIn(0L, TOTAL_MS)
-    val remainingTotalMs = (TOTAL_MS - elapsedMs).coerceAtLeast(0L)
+    val timings = remember(state.flourGrams, state.loafCount) {
+        state.currentTimings()
+    }
+    val ingredients = remember(state.flourGrams, state.loafCount) {
+        state.currentIngredients()
+    }
+    val bulkSteps = remember(state.flourGrams, state.loafCount) {
+        state.scaledBulkSteps()
+    }
+    val stageDurationMs = state.currentStageDurationMs()
+    val elapsedMs = state.currentStageElapsedMs(nowMs).let {
+        if (stageDurationMs > 0L) it.coerceIn(0L, stageDurationMs) else it
+    }
+    val remainingTotalMs = (stageDurationMs - elapsedMs).coerceAtLeast(0L)
     val baseStartTs = state.effectiveStartTimestamp(nowMs)
-    val progressFraction = (elapsedMs.toFloat() / TOTAL_MS.toFloat()).coerceIn(0f, 1f)
-    val nextStep = state.nextPendingStep(nowMs)
+    val progressFraction = if (stageDurationMs > 0L) {
+        (elapsedMs.toFloat() / stageDurationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val nextStep = state.nextPendingScaledStep(nowMs)
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Hero Timer Card (with highlighted Expected Finish callout)
-        HeroTimerCard(
-            state = state,
-            strings = strings,
-            elapsedMs = elapsedMs,
-            remainingTotalMs = remainingTotalMs,
-            baseStartTs = baseStartTs,
-            progressFraction = progressFraction,
-            nextStep = nextStep,
-            onStartPause = onStartPause,
-            onResetClick = onResetClick
+        BakeStageStepper(
+            currentStage = state.bakeStage,
+            strings = strings
         )
 
-        // 2. 8-Step Fermentation Schedule Card
-        ScheduleCard(
-            state = state,
-            strings = strings,
-            elapsedMs = elapsedMs,
-            baseStartTs = baseStartTs,
-            nextStep = nextStep,
-            onToggleStep = onToggleStep
-        )
+        when (state.bakeStage) {
+            BakeStage.BULK_FERMENTATION -> {
+                val bulkDurationLabel = ScalingCalculator.formatDurationCompact(timings.bulkMinutes)
+                HeroTimerCard(
+                    state = state,
+                    strings = strings,
+                    bulkDurationMs = timings.bulkDurationMs,
+                    bulkDurationLabel = bulkDurationLabel,
+                    elapsedMs = elapsedMs,
+                    remainingTotalMs = remainingTotalMs,
+                    baseStartTs = baseStartTs,
+                    progressFraction = progressFraction,
+                    nextStep = nextStep,
+                    onStartPause = onStartPause,
+                    onResetClick = onResetClick,
+                    onProceedToFirstShaping = onProceedToFirstShaping
+                )
+
+                ScheduleCard(
+                    state = state,
+                    steps = bulkSteps,
+                    strings = strings,
+                    elapsedMs = elapsedMs,
+                    baseStartTs = baseStartTs,
+                    nextStep = nextStep,
+                    onToggleStep = onToggleStep
+                )
+            }
+
+            BakeStage.FIRST_SHAPING -> {
+                FirstShapingCard(
+                    state = state,
+                    strings = strings,
+                    durationMinutes = timings.firstShapingMinutes,
+                    durationMs = timings.firstShapingDurationMs,
+                    elapsedMs = elapsedMs,
+                    remainingMs = remainingTotalMs,
+                    baseStartTs = baseStartTs,
+                    progressFraction = progressFraction,
+                    onStartPause = onStartPause,
+                    onResetClick = onResetClick,
+                    onProceedToSecondShaping = onProceedToSecondShaping
+                )
+            }
+
+            BakeStage.SECOND_SHAPING -> {
+                SecondShapingCard(
+                    strings = strings,
+                    loafCount = ingredients.loafCount,
+                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                    totalPrepMs = state.totalBakePrepMs(nowMs),
+                    onPutInFridge = onPutInFridge,
+                    onResetClick = onResetClick
+                )
+            }
+
+            BakeStage.COLD_PROOF -> {
+                ColdProofChronometerCard(
+                    strings = strings,
+                    fridgeStartTimestamp = state.fridgeStartTimestamp ?: nowMs,
+                    fridgeElapsedMs = state.fridgeElapsedMs(nowMs),
+                    totalPrepMs = state.totalBakePrepMs(nowMs),
+                    onStartBaking = onStartBaking,
+                    onResetClick = onResetClick
+                )
+            }
+
+            BakeStage.BAKING -> {
+                OvenBakingCard(
+                    state = state,
+                    strings = strings,
+                    timings = timings,
+                    loafCount = ingredients.loafCount,
+                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                    elapsedMs = elapsedMs,
+                    remainingMs = remainingTotalMs,
+                    baseStartTs = baseStartTs,
+                    progressFraction = progressFraction,
+                    onStartPause = onStartPause,
+                    onStartNextOvenPhase = onStartNextOvenPhase,
+                    onFinishBake = onFinishBake,
+                    onResetClick = onResetClick
+                )
+            }
+
+            BakeStage.COMPLETED -> {
+                CompletedBakeCard(
+                    strings = strings,
+                    loafCount = ingredients.loafCount,
+                    singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
+                    totalDoughGrams = ingredients.totalDoughWeightGrams,
+                    totalPrepMs = state.totalBakePrepMs(nowMs),
+                    onStartNewBake = onResetClick
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpectedFinishCallout(
+    label: String,
+    subtitle: String,
+    valueText: String,
+    isCompleted: Boolean = false
+) {
+    val colors = SourdoughTheme.colors
+    val calloutBg = if (isCompleted) colors.successSoft else colors.accentSoft
+    val calloutBorder = if (isCompleted) colors.successBorder else colors.accentBorder
+    val calloutAccent = if (isCompleted) colors.success else colors.accent
+    val calloutOnAccent = if (isCompleted) colors.onSuccess else colors.onAccent
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = calloutBg,
+        border = BorderStroke(1.5.dp, calloutBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(calloutAccent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = null,
+                    tint = calloutOnAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = colors.text
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+            }
+
+            Text(
+                text = valueText,
+                fontSize = if (valueText.length > 8) 15.sp else 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = calloutAccent
+            )
+        }
+    }
+}
+
+@Composable
+private fun BakeStageStepper(
+    currentStage: BakeStage,
+    strings: AppStrings
+) {
+    val colors = SourdoughTheme.colors
+    val stages = listOf(
+        BakeStage.BULK_FERMENTATION to strings.stageBulkShort,
+        BakeStage.FIRST_SHAPING to strings.stageShape1Short,
+        BakeStage.SECOND_SHAPING to strings.stageShape2Short,
+        BakeStage.COLD_PROOF to strings.stageFridgeShort,
+        BakeStage.BAKING to strings.stageBakeShort,
+        BakeStage.COMPLETED to strings.stageDoneShort
+    )
+    val currentIndex = stages.indexOfFirst { it.first == currentStage }.coerceAtLeast(0)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            stages.forEachIndexed { idx, (_, label) ->
+                val isDone = idx < currentIndex || currentStage == BakeStage.COMPLETED
+                val isCurrent = idx == currentIndex && currentStage != BakeStage.COMPLETED
+                val bg = when {
+                    isDone -> colors.successSoft
+                    isCurrent -> colors.accentSoft
+                    else -> colors.surfaceWarm
+                }
+                val fg = when {
+                    isDone -> colors.success
+                    isCurrent -> colors.accent
+                    else -> colors.textMuted
+                }
+                val border = when {
+                    isDone -> colors.successBorder
+                    isCurrent -> colors.accentBorder
+                    else -> colors.border
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = bg,
+                    border = BorderStroke(1.dp, border),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = label,
+                        color = fg,
+                        fontSize = 10.sp,
+                        fontWeight = if (isCurrent || isDone) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -101,13 +344,16 @@ fun TimerScreen(
 private fun HeroTimerCard(
     state: SourdoughState,
     strings: AppStrings,
+    bulkDurationMs: Long,
+    bulkDurationLabel: String,
     elapsedMs: Long,
     remainingTotalMs: Long,
     baseStartTs: Long,
     progressFraction: Float,
     nextStep: FermentationStep?,
     onStartPause: () -> Unit,
-    onResetClick: () -> Unit
+    onResetClick: () -> Unit,
+    onProceedToFirstShaping: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
     val (pillBg, pillFg, statusText) = when (state.status) {
@@ -168,11 +414,7 @@ private fun HeroTimerCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Status Pill
-            Surface(
-                shape = CircleShape,
-                color = pillBg
-            ) {
+            Surface(shape = CircleShape, color = pillBg) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -213,7 +455,6 @@ private fun HeroTimerCard(
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
-            // 5h Progress bar
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -264,7 +505,7 @@ private fun HeroTimerCard(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = strings.remainingLabel,
+                            text = strings.remainingGenericLabel(bulkDurationLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textMuted
                         )
@@ -280,7 +521,6 @@ private fun HeroTimerCard(
                 }
             }
 
-            // Primary Controls Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -337,71 +577,70 @@ private fun HeroTimerCard(
                 }
             }
 
+            if (state.status == TimerStatus.FINISHED || 8 in state.checkedIds) {
+                Button(
+                    onClick = onProceedToFirstShaping,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.success,
+                        contentColor = colors.onSuccess
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Text(
+                        text = strings.proceedFirstShapingBtn,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else if (state.status != TimerStatus.IDLE) {
+                OutlinedButton(
+                    onClick = onProceedToFirstShaping,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.accentBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.accentSoft,
+                        contentColor = colors.accent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.proceedFirstShapingBtn,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
             HorizontalDivider(
                 color = colors.border,
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            // Highlighted Expected Finish Callout
             val startClock = TimeFormatting.formatClock(baseStartTs)
-            val endClock = TimeFormatting.formatClock(baseStartTs + TOTAL_MS)
-            val calloutBg = if (state.status == TimerStatus.FINISHED) colors.successSoft else colors.accentSoft
-            val calloutBorder = if (state.status == TimerStatus.FINISHED) colors.successBorder else colors.accentBorder
-            val calloutAccent = if (state.status == TimerStatus.FINISHED) colors.success else colors.accent
-            val calloutOnAccent = if (state.status == TimerStatus.FINISHED) colors.onSuccess else colors.onAccent
-
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = calloutBg,
-                border = BorderStroke(1.5.dp, calloutBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(calloutAccent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Flag,
-                            contentDescription = null,
-                            tint = calloutOnAccent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.expectedFinishLabel,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.text
-                        )
-                        Text(
-                            text = strings.expectedFinishSub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted
-                        )
-                    }
-
-                    Text(
-                        text = endClock,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = calloutAccent
-                    )
-                }
-            }
+            val endClock = TimeFormatting.formatClock(baseStartTs + bulkDurationMs)
+            ExpectedFinishCallout(
+                label = strings.expectedFinishLabel,
+                subtitle = strings.expectedFinishGenericBulkSub(bulkDurationLabel),
+                valueText = endClock,
+                isCompleted = state.status == TimerStatus.FINISHED
+            )
 
             Text(
                 text = if (state.status == TimerStatus.IDLE) {
@@ -419,6 +658,7 @@ private fun HeroTimerCard(
 @Composable
 private fun ScheduleCard(
     state: SourdoughState,
+    steps: List<FermentationStep>,
     strings: AppStrings,
     elapsedMs: Long,
     baseStartTs: Long,
@@ -450,7 +690,7 @@ private fun ScheduleCard(
                     color = colors.text
                 )
                 Text(
-                    text = strings.validatedCount(state.checkedIds.size, FERMENTATION_STEPS.size),
+                    text = strings.validatedCount(state.checkedIds.size, steps.size),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum"
@@ -460,7 +700,7 @@ private fun ScheduleCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FERMENTATION_STEPS.forEach { step ->
+                steps.forEach { step ->
                     val isChecked = step.id in state.checkedIds
                     val isReached = state.status != TimerStatus.IDLE && elapsedMs >= step.offsetMs
                     val isCurrent = state.status != TimerStatus.IDLE && nextStep?.id == step.id
@@ -576,10 +816,7 @@ private fun MilestoneRow(
                     ),
                     color = colors.text
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = badgeBg
-                ) {
+                Surface(shape = CircleShape, color = badgeBg) {
                     Text(
                         text = badgeText.uppercase(),
                         color = badgeFg,
@@ -589,6 +826,1000 @@ private fun MilestoneRow(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstShapingCard(
+    state: SourdoughState,
+    strings: AppStrings,
+    durationMinutes: Int,
+    durationMs: Long,
+    elapsedMs: Long,
+    remainingMs: Long,
+    baseStartTs: Long,
+    progressFraction: Float,
+    onStartPause: () -> Unit,
+    onResetClick: () -> Unit,
+    onProceedToSecondShaping: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val (pillBg, pillFg, statusText) = when (state.status) {
+        TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
+        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusRunning)
+        TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
+        TimerStatus.FINISHED -> Triple(colors.successSoft, colors.success, strings.statusFinished)
+    }
+
+    val (primaryBtnColor, primaryBtnTextColor) = when (state.status) {
+        TimerStatus.PAUSED, TimerStatus.FINISHED -> colors.success to colors.onSuccess
+        else -> colors.accent to colors.onAccent
+    }
+    val primaryBtnLabel = when (state.status) {
+        TimerStatus.IDLE -> strings.btnStart
+        TimerStatus.RUNNING -> strings.btnPause
+        TimerStatus.PAUSED -> strings.btnResume
+        TimerStatus.FINISHED -> strings.btnRestart
+    }
+    val primaryBtnIcon = when (state.status) {
+        TimerStatus.RUNNING -> Icons.Rounded.Pause
+        TimerStatus.FINISHED -> Icons.Rounded.Check
+        else -> Icons.Rounded.PlayArrow
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(shape = CircleShape, color = pillBg) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(pillFg)
+                    )
+                    Text(
+                        text = statusText.uppercase(),
+                        color = pillFg,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            Text(
+                text = strings.firstShapingTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text
+            )
+            Text(
+                text = if (state.status == TimerStatus.FINISHED) {
+                    strings.firstShapingDoneSub
+                } else {
+                    strings.firstShapingDesc(durationMinutes)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted
+            )
+
+            Text(
+                text = if (state.status == TimerStatus.FINISHED) {
+                    "00:00"
+                } else {
+                    TimeFormatting.formatMMSS(remainingMs)
+                },
+                style = MaterialTheme.typography.displayLarge,
+                color = colors.text,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceWarm)
+                    .border(1.dp, colors.border, CircleShape)
+            ) {
+                val fillModifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progressFraction)
+                    .clip(CircleShape)
+                if (state.status == TimerStatus.FINISHED) {
+                    Box(modifier = fillModifier.background(colors.success))
+                } else {
+                    Box(
+                        modifier = fillModifier.background(
+                            Brush.horizontalGradient(
+                                colors = listOf(colors.accentLight, colors.accent)
+                            )
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${strings.elapsedLabel} ${TimeFormatting.formatMMSS(elapsedMs)}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+                Text(
+                    text = strings.firstShapingWaitLabel(durationMinutes),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onStartPause,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryBtnColor,
+                        contentColor = primaryBtnTextColor
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                ) {
+                    Icon(primaryBtnIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = primaryBtnLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onResetClick,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.surfaceWarm,
+                        contentColor = colors.text
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = strings.btnReset, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (state.status == TimerStatus.FINISHED ||
+                BakeAlarmTarget.TARGET_ID_FIRST_SHAPING in state.checkedIds
+            ) {
+                Button(
+                    onClick = onProceedToSecondShaping,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.success,
+                        contentColor = colors.onSuccess
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Text(
+                        text = strings.proceedSecondShapingBtn,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onProceedToSecondShaping,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.accentBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.accentSoft,
+                        contentColor = colors.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.proceedSecondShapingBtn,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.border)
+
+            ExpectedFinishCallout(
+                label = strings.expectedFinishRestLabel,
+                subtitle = strings.expectedFinishRestSub(durationMinutes),
+                valueText = TimeFormatting.formatClock(baseStartTs + durationMs),
+                isCompleted = state.status == TimerStatus.FINISHED
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecondShapingCard(
+    strings: AppStrings,
+    loafCount: Int,
+    singleLoafGrams: Int,
+    totalPrepMs: Long,
+    onPutInFridge: () -> Unit,
+    onResetClick: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = strings.secondShapingTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text
+            )
+            Text(
+                text = strings.secondShapingDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted
+            )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.accentSoft,
+                border = BorderStroke(1.dp, colors.accentBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "• ${strings.secondShapingStep1(loafCount, singleLoafGrams)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text
+                    )
+                    Text(
+                        text = "• ${strings.secondShapingStep2}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.text
+                    )
+                }
+            }
+
+            ExpectedFinishCallout(
+                label = strings.expectedFinishNextStepLabel,
+                subtitle = strings.secondShapingTitle,
+                valueText = strings.expectedFinishSecondShapingTarget
+            )
+
+            Button(
+                onClick = onPutInFridge,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.putInFridgeBtn,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.totalPrepMeta(TimeFormatting.formatHMS(totalPrepMs)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+                TextButton(onClick = onResetClick) {
+                    Text(strings.btnReset, color = colors.textMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColdProofChronometerCard(
+    strings: AppStrings,
+    fridgeStartTimestamp: Long,
+    fridgeElapsedMs: Long,
+    totalPrepMs: Long,
+    onStartBaking: () -> Unit,
+    onResetClick: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val eightHoursMs = 8 * 3_600_000L
+    val twentyFourHoursMs = 24 * 3_600_000L
+    val progress = (fridgeElapsedMs.toFloat() / twentyFourHoursMs.toFloat()).coerceIn(0f, 1f)
+
+    val (pillBg, pillFg, statusText) = when {
+        fridgeElapsedMs < eightHoursMs ->
+            Triple(colors.infoSoft, colors.info, strings.coldProofStatusUnder)
+        fridgeElapsedMs <= twentyFourHoursMs ->
+            Triple(colors.successSoft, colors.success, strings.coldProofStatusOptimal)
+        else ->
+            Triple(colors.alertSoft, colors.alert, strings.coldProofStatusOver)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(shape = CircleShape, color = pillBg) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AcUnit,
+                        contentDescription = null,
+                        tint = pillFg,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = statusText,
+                        color = pillFg,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            Text(
+                text = strings.coldProofTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text
+            )
+            Text(
+                text = strings.coldProofDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted
+            )
+
+            Text(
+                text = strings.coldProofElapsedLabel.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted
+            )
+            Text(
+                text = TimeFormatting.formatHMS(fridgeElapsedMs),
+                style = MaterialTheme.typography.displayLarge,
+                color = colors.text
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceWarm)
+                    .border(1.dp, colors.border, CircleShape)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .clip(CircleShape)
+                        .background(pillFg)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.coldProofWindowLabel,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textMuted
+                )
+                Text(
+                    text = strings.coldProofStartedAt(TimeFormatting.formatClock(fridgeStartTimestamp)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+            }
+
+            ExpectedFinishCallout(
+                label = strings.expectedFinishFridgeLabel,
+                subtitle = strings.coldProofWindowLabel,
+                valueText = strings.expectedFinishFridgeWindowValue,
+                isCompleted = fridgeElapsedMs in eightHoursMs..twentyFourHoursMs
+            )
+
+            Button(
+                onClick = onStartBaking,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.startBakingBtn,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            HorizontalDivider(color = colors.border)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.totalPrepMeta(TimeFormatting.formatHMS(totalPrepMs)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+                TextButton(onClick = onResetClick) {
+                    Text(strings.btnReset, color = colors.textMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OvenBakingCard(
+    state: SourdoughState,
+    strings: AppStrings,
+    timings: ScaledTimings,
+    loafCount: Int,
+    singleLoafGrams: Int,
+    elapsedMs: Long,
+    remainingMs: Long,
+    baseStartTs: Long,
+    progressFraction: Float,
+    onStartPause: () -> Unit,
+    onStartNextOvenPhase: () -> Unit,
+    onFinishBake: () -> Unit,
+    onResetClick: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val phase = state.ovenPhase
+    val phaseMin = timings.ovenDurationMinutes(phase)
+    val phaseTemp = timings.ovenTempC(phase)
+    val phaseDurationMs = timings.ovenDurationMs(phase)
+
+    val remainingAfterCurrentPhaseMs = when (phase) {
+        OvenPhase.CLOSED -> (timings.openOvenMinutes + timings.upsideDownMinutes) * 60_000L
+        OvenPhase.OPEN -> timings.upsideDownMinutes * 60_000L
+        OvenPhase.UPSIDE_DOWN -> 0L
+    }
+    val totalRemainingBakeMs = remainingMs + remainingAfterCurrentPhaseMs
+
+    val phaseTitle = when (phase) {
+        OvenPhase.CLOSED -> strings.ovenPhaseClosedLabel
+        OvenPhase.OPEN -> strings.ovenPhaseOpenLabel
+        OvenPhase.UPSIDE_DOWN -> strings.ovenPhaseUpsideDownLabel
+    }
+    val phaseDesc = when (phase) {
+        OvenPhase.CLOSED -> strings.ovenPhaseClosedDesc(phaseMin, phaseTemp)
+        OvenPhase.OPEN -> strings.ovenPhaseOpenDesc(phaseMin, phaseTemp)
+        OvenPhase.UPSIDE_DOWN -> strings.ovenPhaseUpsideDownDesc(phaseMin, phaseTemp)
+    }
+
+    val (pillBg, pillFg, statusText) = when (state.status) {
+        TimerStatus.IDLE -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusIdle)
+        TimerStatus.RUNNING -> Triple(colors.accentSoft, colors.accent, strings.statusRunning)
+        TimerStatus.PAUSED -> Triple(colors.surfaceWarm, colors.textMuted, strings.statusPaused)
+        TimerStatus.FINISHED -> Triple(colors.successSoft, colors.success, strings.statusFinished)
+    }
+
+    val (primaryBtnColor, primaryBtnTextColor) = when (state.status) {
+        TimerStatus.PAUSED, TimerStatus.FINISHED -> colors.success to colors.onSuccess
+        else -> colors.accent to colors.onAccent
+    }
+    val primaryBtnLabel = when (state.status) {
+        TimerStatus.IDLE -> strings.btnStart
+        TimerStatus.RUNNING -> strings.btnPause
+        TimerStatus.PAUSED -> strings.btnResume
+        TimerStatus.FINISHED -> strings.btnRestart
+    }
+    val primaryBtnIcon = when (state.status) {
+        TimerStatus.RUNNING -> Icons.Rounded.Pause
+        TimerStatus.FINISHED -> Icons.Rounded.Check
+        else -> Icons.Rounded.PlayArrow
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = strings.bakingTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val phases = listOf(
+                    Triple(OvenPhase.CLOSED, strings.ovenPhaseClosedLabel, "${timings.closedOvenMinutes}m"),
+                    Triple(OvenPhase.OPEN, strings.ovenPhaseOpenLabel, "${timings.openOvenMinutes}m"),
+                    Triple(OvenPhase.UPSIDE_DOWN, strings.ovenPhaseUpsideDownLabel, "${timings.upsideDownMinutes}m")
+                )
+                val currentIdx = phases.indexOfFirst { it.first == phase }
+                phases.forEachIndexed { idx, (p, label, minTxt) ->
+                    val isDone = idx < currentIdx
+                    val isCurrent = idx == currentIdx
+                    val bg = when {
+                        isDone -> colors.successSoft
+                        isCurrent -> colors.accentSoft
+                        else -> colors.surfaceWarm
+                    }
+                    val border = when {
+                        isDone -> colors.successBorder
+                        isCurrent -> colors.accentBorder
+                        else -> colors.border
+                    }
+                    val fg = when {
+                        isDone -> colors.success
+                        isCurrent -> colors.accent
+                        else -> colors.textMuted
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = bg,
+                        border = BorderStroke(1.dp, border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = label,
+                                color = fg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "$minTxt • ${timings.ovenTempC(p)}°C",
+                                color = fg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(shape = CircleShape, color = pillBg) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(pillFg)
+                    )
+                    Text(
+                        text = "$phaseTitle • ${phaseTemp}°C • ${statusText.uppercase()}",
+                        color = pillFg,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            Text(
+                text = if (state.status == TimerStatus.FINISHED) {
+                    if (phase.nextPhase() != null) {
+                        strings.ovenPhaseCompleteSub
+                    } else {
+                        strings.ovenAllPhasesCompleteSub
+                    }
+                } else {
+                    phaseDesc
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted
+            )
+
+            Text(
+                text = if (state.status == TimerStatus.FINISHED) {
+                    "00:00"
+                } else {
+                    TimeFormatting.formatMMSS(remainingMs)
+                },
+                style = MaterialTheme.typography.displayLarge,
+                color = colors.text
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceWarm)
+                    .border(1.dp, colors.border, CircleShape)
+            ) {
+                val fillModifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progressFraction)
+                    .clip(CircleShape)
+                if (state.status == TimerStatus.FINISHED) {
+                    Box(modifier = fillModifier.background(colors.success))
+                } else {
+                    Box(
+                        modifier = fillModifier.background(
+                            Brush.horizontalGradient(
+                                colors = listOf(colors.accentLight, colors.accent)
+                            )
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${strings.elapsedLabel} ${TimeFormatting.formatMMSS(elapsedMs)}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+                Text(
+                    text = strings.remainingGenericLabel("${phaseMin}m"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
+                )
+            }
+
+            if (state.status == TimerStatus.FINISHED) {
+                if (phase.nextPhase() != null) {
+                    Button(
+                        onClick = onStartNextOvenPhase,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.success,
+                            contentColor = colors.onSuccess
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.startNextPhaseBtn,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onFinishBake,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.success,
+                            contentColor = colors.onSuccess
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.finishBakeBtn,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onStartPause,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryBtnColor,
+                        contentColor = primaryBtnTextColor
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                ) {
+                    Icon(primaryBtnIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = primaryBtnLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onResetClick,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.surfaceWarm,
+                        contentColor = colors.text
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = strings.btnReset, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (loafCount > 1) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.infoSoft,
+                    border = BorderStroke(1.dp, colors.infoBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.bakingMultiLoafNote(loafCount, singleLoafGrams),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.infoText,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.border)
+
+            ExpectedFinishCallout(
+                label = strings.expectedFinishOvenLabel,
+                subtitle = strings.expectedFinishOvenSub(TimeFormatting.formatMMSS(totalRemainingBakeMs)),
+                valueText = TimeFormatting.formatClock(baseStartTs + phaseDurationMs),
+                isCompleted = state.status == TimerStatus.FINISHED
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompletedBakeCard(
+    strings: AppStrings,
+    loafCount: Int,
+    singleLoafGrams: Int,
+    totalDoughGrams: Int,
+    totalPrepMs: Long,
+    onStartNewBake: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.successBorder),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(colors.successSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = colors.success,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+
+            Text(
+                text = strings.completedTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.success
+            )
+            Text(
+                text = strings.completedDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textMuted
+            )
+
+            ExpectedFinishCallout(
+                label = strings.expectedFinishCompletedLabel,
+                subtitle = strings.completedTotalPrepLabel,
+                valueText = TimeFormatting.formatHMS(totalPrepMs),
+                isCompleted = true
+            )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.background,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.completedTotalPrepLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                        Text(
+                            text = TimeFormatting.formatHMS(totalPrepMs),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.text
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.completedBatchLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                        Text(
+                            text = strings.loafSingleWeightReadout(loafCount, singleLoafGrams, totalDoughGrams),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.text
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.accentSoft,
+                border = BorderStroke(1.dp, colors.accentBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = strings.completedCoolingNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.text,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+
+            Button(
+                onClick = onStartNewBake,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.startNewBakeBtn,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

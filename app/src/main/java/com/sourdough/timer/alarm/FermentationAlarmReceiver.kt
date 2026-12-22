@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import com.sourdough.timer.data.SourdoughDataStore
-import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimerStatus
-import com.sourdough.timer.data.findStepById
+import com.sourdough.timer.data.activeStageDurationMs
+import com.sourdough.timer.data.isTargetValidForState
+import com.sourdough.timer.data.resolveAlarmTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,8 +16,8 @@ import kotlinx.coroutines.launch
 class FermentationAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val stepId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
-        val step = findStepById(stepId) ?: return
+        val targetId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        if (targetId <= 0) return
         val scheduledAtMs = intent.getLongExtra(
             NotificationHelper.EXTRA_SCHEDULED_AT,
             System.currentTimeMillis()
@@ -34,26 +35,32 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
             try {
                 val dataStore = SourdoughDataStore(context.applicationContext)
                 val current = dataStore.getCurrentState()
+                val target = resolveAlarmTarget(targetId, current) ?: return@launch
                 if (current.status != TimerStatus.RUNNING ||
-                    stepId in current.checkedIds ||
-                    stepId in current.triggeredIds
+                    !isTargetValidForState(target, current) ||
+                    targetId in current.checkedIds ||
+                    targetId in current.triggeredIds
                 ) {
                     return@launch
                 }
 
+                val stageDurationMs = activeStageDurationMs(current)
                 val updated = dataStore.updateState { state ->
-                    val newTriggered = state.triggeredIds + stepId
-                    if (stepId == 8) {
+                    if (state.status != TimerStatus.RUNNING || !isTargetValidForState(target, state)) {
+                        return@updateState state
+                    }
+                    val newTriggered = state.triggeredIds + targetId
+                    if (target.stopsTimerOnTrigger) {
                         state.copy(
                             status = TimerStatus.FINISHED,
-                            pausedElapsedMs = TOTAL_MS,
+                            pausedElapsedMs = stageDurationMs,
                             triggeredIds = newTriggered,
-                            activeAlertId = stepId
+                            activeAlertId = targetId
                         )
                     } else {
                         state.copy(
                             triggeredIds = newTriggered,
-                            activeAlertId = stepId
+                            activeAlertId = targetId
                         )
                     }
                 }
@@ -67,15 +74,17 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                 try {
                     AlarmPlaybackService.start(
                         context = appContext,
-                        stepId = stepId,
+                        stepId = targetId,
                         scheduledAtMs = scheduledAtMs,
                         muted = updated.muted,
-                        lang = updated.lang
+                        lang = updated.lang,
+                        flourGrams = updated.flourGrams,
+                        loafCount = updated.loafCount
                     )
                 } catch (_: Exception) {
                     NotificationHelper.showFallbackNotification(
                         context = appContext,
-                        step = step,
+                        target = target,
                         scheduledAtMs = scheduledAtMs,
                         lang = updated.lang,
                         muted = updated.muted

@@ -25,6 +25,12 @@ class SourdoughDataStore(private val context: Context) {
         val ACTIVE_TAB = stringPreferencesKey("active_tab")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val SCALE = intPreferencesKey("scale")
+        val FLOUR_GRAMS = intPreferencesKey("flour_grams")
+        val LOAF_COUNT = intPreferencesKey("loaf_count")
+        val BAKE_STAGE = stringPreferencesKey("bake_stage")
+        val OVEN_PHASE = stringPreferencesKey("oven_phase")
+        val FRIDGE_START_TIMESTAMP = longPreferencesKey("fridge_start_timestamp")
+        val ACCUMULATED_PREP_MS = longPreferencesKey("accumulated_prep_ms")
         val CHECKED_INGREDIENTS = stringSetPreferencesKey("checked_ingredients")
         val STATUS = stringPreferencesKey("status")
         val START_TIMESTAMP = longPreferencesKey("start_timestamp")
@@ -60,6 +66,12 @@ class SourdoughDataStore(private val context: Context) {
             activeTabCode = prefs[Keys.ACTIVE_TAB],
             themeModeCode = prefs[Keys.THEME_MODE],
             scale = prefs[Keys.SCALE],
+            flourGrams = prefs[Keys.FLOUR_GRAMS],
+            loafCount = prefs[Keys.LOAF_COUNT],
+            bakeStageCode = prefs[Keys.BAKE_STAGE],
+            ovenPhaseCode = prefs[Keys.OVEN_PHASE],
+            rawFridgeStart = prefs[Keys.FRIDGE_START_TIMESTAMP],
+            accumulatedPrepMs = prefs[Keys.ACCUMULATED_PREP_MS],
             checkedIngredients = prefs[Keys.CHECKED_INGREDIENTS],
             statusCode = prefs[Keys.STATUS],
             rawStart = prefs[Keys.START_TIMESTAMP],
@@ -78,10 +90,22 @@ class SourdoughDataStore(private val context: Context) {
         prefs: androidx.datastore.preferences.core.MutablePreferences,
         state: SourdoughState
     ) {
+        val clampedFlour = ScalingCalculator.clampFlourGrams(state.flourGrams)
+        val clampedLoaves = ScalingCalculator.clampLoafCount(state.loafCount)
         prefs[Keys.LANG] = state.lang.code
         prefs[Keys.ACTIVE_TAB] = state.activeTab.code
         prefs[Keys.THEME_MODE] = state.themeMode.code
-        prefs[Keys.SCALE] = if (state.scale == 2) 2 else 1
+        prefs[Keys.SCALE] = if (clampedLoaves >= 2) 2 else 1
+        prefs[Keys.FLOUR_GRAMS] = clampedFlour
+        prefs[Keys.LOAF_COUNT] = clampedLoaves
+        prefs[Keys.BAKE_STAGE] = state.bakeStage.code
+        prefs[Keys.OVEN_PHASE] = state.ovenPhase.code
+        if (state.fridgeStartTimestamp != null) {
+            prefs[Keys.FRIDGE_START_TIMESTAMP] = state.fridgeStartTimestamp
+        } else {
+            prefs.remove(Keys.FRIDGE_START_TIMESTAMP)
+        }
+        prefs[Keys.ACCUMULATED_PREP_MS] = state.accumulatedPrepMs.coerceAtLeast(0L)
         prefs[Keys.CHECKED_INGREDIENTS] = state.checkedIngredients
         prefs[Keys.STATUS] = state.status.code
         if (state.startTimestamp != null) {
@@ -119,13 +143,30 @@ class SourdoughDataStore(private val context: Context) {
             muted: Boolean? = null,
             feedReminderEnabled: Boolean? = null,
             feedReminderHour: Int? = null,
-            feedReminderMinute: Int? = null
+            feedReminderMinute: Int? = null,
+            flourGrams: Int? = null,
+            loafCount: Int? = null,
+            bakeStageCode: String? = null,
+            ovenPhaseCode: String? = null,
+            rawFridgeStart: Long? = null,
+            accumulatedPrepMs: Long? = null
         ): SourdoughState {
+            val (resolvedFlour, resolvedLoaves) = resolveFlourAndLoaves(
+                rawFlourGrams = flourGrams,
+                rawLegacyScale = scale,
+                rawLoafCount = loafCount
+            )
             return SourdoughState(
                 lang = AppLanguage.fromCode(langCode),
                 activeTab = AppTab.fromCode(activeTabCode),
                 themeMode = ThemeMode.fromCode(themeModeCode),
-                scale = if (scale == 2) 2 else 1,
+                scale = if (resolvedLoaves >= 2) 2 else 1,
+                flourGrams = resolvedFlour,
+                loafCount = resolvedLoaves,
+                bakeStage = BakeStage.fromCode(bakeStageCode),
+                ovenPhase = OvenPhase.fromCode(ovenPhaseCode),
+                fridgeStartTimestamp = if (rawFridgeStart != null && rawFridgeStart > 0L) rawFridgeStart else null,
+                accumulatedPrepMs = (accumulatedPrepMs ?: 0L).coerceAtLeast(0L),
                 checkedIngredients = checkedIngredients ?: emptySet(),
                 status = TimerStatus.fromCode(statusCode),
                 startTimestamp = if (rawStart != null && rawStart > 0L) rawStart else null,
@@ -142,6 +183,23 @@ class SourdoughDataStore(private val context: Context) {
                 feedReminderHour = (feedReminderHour ?: 9).coerceIn(0, 23),
                 feedReminderMinute = (feedReminderMinute ?: 0).coerceIn(0, 59)
             )
+        }
+
+        fun resolveFlourAndLoaves(
+            rawFlourGrams: Int?,
+            rawLegacyScale: Int?,
+            rawLoafCount: Int?
+        ): Pair<Int, Int> {
+            if (rawFlourGrams != null) {
+                return ScalingCalculator.clampFlourGrams(rawFlourGrams) to
+                    ScalingCalculator.clampLoafCount(rawLoafCount ?: ScalingCalculator.DEFAULT_LOAF_COUNT)
+            }
+            if (rawLegacyScale != null) {
+                val legacyScale = if (rawLegacyScale == 2) 2 else 1
+                return (500 * legacyScale) to legacyScale
+            }
+            return ScalingCalculator.DEFAULT_FLOUR_GRAMS to
+                ScalingCalculator.clampLoafCount(rawLoafCount ?: ScalingCalculator.DEFAULT_LOAF_COUNT)
         }
     }
 }

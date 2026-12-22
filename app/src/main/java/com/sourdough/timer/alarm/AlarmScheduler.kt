@@ -5,7 +5,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.sourdough.timer.data.FERMENTATION_STEPS
+import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
 import java.util.Calendar
@@ -29,14 +31,39 @@ class AlarmScheduler(private val context: Context) {
         val startTs = state.startTimestamp ?: return
         if (state.status != TimerStatus.RUNNING) return
 
-        for (step in FERMENTATION_STEPS) {
-            if (step.id in state.checkedIds || step.id in state.triggeredIds) continue
-
-            val triggerAtMs = startTs + step.offsetMs
-            if (triggerAtMs <= nowMs) continue
-
-            val pendingIntent = createStepPendingIntent(context, step.id, triggerAtMs)
-            scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+        val timings = ScalingCalculator.timings(state.flourGrams, state.loafCount)
+        when (state.bakeStage) {
+            BakeStage.BULK_FERMENTATION -> {
+                val steps = ScalingCalculator.scaledBulkSteps(state.flourGrams, state.loafCount)
+                for (step in steps) {
+                    if (step.id in state.checkedIds || step.id in state.triggeredIds) continue
+                    val triggerAtMs = startTs + step.offsetMs
+                    if (triggerAtMs <= nowMs) continue
+                    val pendingIntent = createStepPendingIntent(context, step.id, triggerAtMs)
+                    scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                }
+            }
+            BakeStage.FIRST_SHAPING -> {
+                val targetId = BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
+                if (targetId !in state.checkedIds && targetId !in state.triggeredIds) {
+                    val triggerAtMs = startTs + timings.firstShapingDurationMs
+                    if (triggerAtMs > nowMs) {
+                        val pendingIntent = createStepPendingIntent(context, targetId, triggerAtMs)
+                        scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                    }
+                }
+            }
+            BakeStage.BAKING -> {
+                val target = state.currentOvenTarget()
+                if (target.id !in state.checkedIds && target.id !in state.triggeredIds) {
+                    val triggerAtMs = startTs + timings.ovenDurationMs(state.ovenPhase)
+                    if (triggerAtMs > nowMs) {
+                        val pendingIntent = createStepPendingIntent(context, target.id, triggerAtMs)
+                        scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                    }
+                }
+            }
+            BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> Unit
         }
     }
 
@@ -87,7 +114,6 @@ class AlarmScheduler(private val context: Context) {
     }
 
     companion object {
-        private const val REQUEST_CODE_BASE = 9000
         const val FEED_REMINDER_REQUEST_CODE = 9100
         const val ACTION_FEED_REMINDER_TRIGGER = "com.sourdough.timer.ACTION_FEED_REMINDER_TRIGGER"
 
@@ -114,8 +140,8 @@ class AlarmScheduler(private val context: Context) {
 
         fun cancelBakeAlarms(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            for (step in FERMENTATION_STEPS) {
-                val pendingIntent = createStepPendingIntent(context, step.id, 0L)
+            for (targetId in BakeAlarmTarget.ALL_ALARM_TARGET_IDS) {
+                val pendingIntent = createStepPendingIntent(context, targetId, 0L)
                 alarmManager.cancel(pendingIntent)
                 pendingIntent.cancel()
             }
@@ -130,17 +156,17 @@ class AlarmScheduler(private val context: Context) {
 
         private fun createStepPendingIntent(
             context: Context,
-            stepId: Int,
+            targetId: Int,
             scheduledAtMs: Long
         ): PendingIntent {
             val intent = Intent(context, FermentationAlarmReceiver::class.java).apply {
                 action = NotificationHelper.ACTION_ALARM_TRIGGER
-                putExtra(NotificationHelper.EXTRA_STEP_ID, stepId)
+                putExtra(NotificationHelper.EXTRA_STEP_ID, targetId)
                 putExtra(NotificationHelper.EXTRA_SCHEDULED_AT, scheduledAtMs)
             }
             return PendingIntent.getBroadcast(
                 context,
-                REQUEST_CODE_BASE + stepId,
+                BakeAlarmTarget.REQUEST_CODE_BASE + targetId,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )

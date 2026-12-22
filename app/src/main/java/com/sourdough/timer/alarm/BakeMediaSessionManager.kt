@@ -7,6 +7,9 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.OvenPhase
+import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimeFormatting
@@ -26,45 +29,175 @@ data class OngoingBakeSummary(
 )
 
 fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSummary {
-    if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
-        return OngoingBakeSummary(
-            isActive = false,
-            isRunning = false,
-            title = "",
-            subtitle = "",
-            elapsedMs = 0L,
-            totalMs = TOTAL_MS,
-            usesChronometer = false,
-            lang = state.lang,
-            startTimestampMs = 0L
-        )
-    }
-
-    val isRunning = state.status == TimerStatus.RUNNING
-    val elapsed = state.elapsedMs(nowMs)
-    val baseStartTs = state.effectiveStartTimestamp(nowMs)
     val tr = Strings.forLang(state.lang)
-    val nextStep = state.nextPendingStep(nowMs)
-    val subtitle = when {
-        !isRunning -> tr.ongoingPausedSubtitle
-        nextStep != null -> tr.ongoingNextStepSubtitle(
-            nextStep.name(state.lang),
-            TimeFormatting.formatClock(baseStartTs + nextStep.offsetMs)
-        )
-        else -> tr.ongoingInProgress
-    }
 
-    return OngoingBakeSummary(
-        isActive = true,
-        isRunning = isRunning,
-        title = tr.ongoingTitle,
-        subtitle = subtitle,
-        elapsedMs = elapsed,
-        totalMs = TOTAL_MS,
-        usesChronometer = false,
-        lang = state.lang,
-        startTimestampMs = baseStartTs
-    )
+    when (state.bakeStage) {
+        BakeStage.COMPLETED -> {
+            return OngoingBakeSummary(
+                isActive = false,
+                isRunning = false,
+                title = "",
+                subtitle = "",
+                elapsedMs = 0L,
+                totalMs = 0L,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = 0L
+            )
+        }
+
+        BakeStage.COLD_PROOF -> {
+            val fridgeStart = state.fridgeStartTimestamp ?: nowMs
+            val elapsed = state.fridgeElapsedMs(nowMs)
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = true,
+                title = tr.ongoingTitle,
+                subtitle = tr.ongoingColdProofSubtitle,
+                elapsedMs = elapsed,
+                totalMs = 0L,
+                usesChronometer = true,
+                lang = state.lang,
+                startTimestampMs = fridgeStart
+            )
+        }
+
+        BakeStage.SECOND_SHAPING -> {
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = false,
+                title = tr.ongoingTitle,
+                subtitle = tr.ongoingSecondShapingSubtitle,
+                elapsedMs = 0L,
+                totalMs = 0L,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = 0L
+            )
+        }
+
+        BakeStage.BULK_FERMENTATION -> {
+            val totalMs = state.currentStageDurationMs().takeIf { it > 0L } ?: TOTAL_MS
+            if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
+                return OngoingBakeSummary(
+                    isActive = false,
+                    isRunning = false,
+                    title = "",
+                    subtitle = "",
+                    elapsedMs = 0L,
+                    totalMs = totalMs,
+                    usesChronometer = false,
+                    lang = state.lang,
+                    startTimestampMs = 0L
+                )
+            }
+            val isRunning = state.status == TimerStatus.RUNNING
+            val elapsed = state.currentStageElapsedMs(nowMs)
+            val baseStartTs = state.effectiveStartTimestamp(nowMs)
+            val nextStep = state.nextPendingScaledStep(nowMs)
+            val subtitle = when {
+                !isRunning -> tr.ongoingPausedSubtitle
+                nextStep != null -> tr.ongoingNextStepSubtitle(
+                    nextStep.name(state.lang),
+                    TimeFormatting.formatClock(baseStartTs + nextStep.offsetMs)
+                )
+                else -> tr.ongoingInProgress
+            }
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = isRunning,
+                title = tr.ongoingTitle,
+                subtitle = subtitle,
+                elapsedMs = elapsed,
+                totalMs = totalMs,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = baseStartTs
+            )
+        }
+
+        BakeStage.FIRST_SHAPING -> {
+            val totalMs = state.currentStageDurationMs()
+            if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
+                return OngoingBakeSummary(
+                    isActive = false,
+                    isRunning = false,
+                    title = "",
+                    subtitle = "",
+                    elapsedMs = 0L,
+                    totalMs = totalMs,
+                    usesChronometer = false,
+                    lang = state.lang,
+                    startTimestampMs = 0L
+                )
+            }
+            val isRunning = state.status == TimerStatus.RUNNING
+            val elapsed = state.currentStageElapsedMs(nowMs)
+            val baseStartTs = state.effectiveStartTimestamp(nowMs)
+            val subtitle = if (!isRunning) {
+                tr.ongoingPausedSubtitle
+            } else {
+                tr.ongoingFirstShapingSubtitle(TimeFormatting.formatClock(baseStartTs + totalMs))
+            }
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = isRunning,
+                title = tr.ongoingTitle,
+                subtitle = subtitle,
+                elapsedMs = elapsed,
+                totalMs = totalMs,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = baseStartTs
+            )
+        }
+
+        BakeStage.BAKING -> {
+            val totalMs = state.currentStageDurationMs()
+            if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
+                return OngoingBakeSummary(
+                    isActive = false,
+                    isRunning = false,
+                    title = "",
+                    subtitle = "",
+                    elapsedMs = 0L,
+                    totalMs = totalMs,
+                    usesChronometer = false,
+                    lang = state.lang,
+                    startTimestampMs = 0L
+                )
+            }
+            val isRunning = state.status == TimerStatus.RUNNING
+            val elapsed = state.currentStageElapsedMs(nowMs)
+            val baseStartTs = state.effectiveStartTimestamp(nowMs)
+            val tm = ScalingCalculator.timings(state.flourGrams, state.loafCount)
+            val phaseLabel = when (state.ovenPhase) {
+                OvenPhase.CLOSED -> tr.ovenPhaseClosedLabel
+                OvenPhase.OPEN -> tr.ovenPhaseOpenLabel
+                OvenPhase.UPSIDE_DOWN -> tr.ovenPhaseUpsideDownLabel
+            }
+            val subtitle = if (!isRunning) {
+                tr.ongoingPausedSubtitle
+            } else {
+                tr.ongoingOvenPhaseSubtitle(
+                    phaseLabel,
+                    tm.ovenTempC(state.ovenPhase),
+                    TimeFormatting.formatClock(baseStartTs + totalMs)
+                )
+            }
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = isRunning,
+                title = tr.ongoingTitle,
+                subtitle = subtitle,
+                elapsedMs = elapsed,
+                totalMs = totalMs,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = baseStartTs
+            )
+        }
+    }
 }
 
 /**

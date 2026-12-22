@@ -4,6 +4,8 @@ import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.OngoingBakeSummary
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TOTAL_MS
 import com.sourdough.timer.data.TimerStatus
@@ -131,6 +133,77 @@ class NotificationAndReminderTest {
             lang = AppLanguage.EN
         )
         assertTrue(seamCheck.isActive)
+    }
+
+    @Test
+    fun ongoingBakeSummarySupportsAllWorkflowStagesAndFridgeChronometer() {
+        val base = 1_700_000_000_000L
+
+        val firstShaping = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.FIRST_SHAPING,
+                status = TimerStatus.RUNNING,
+                startTimestamp = base
+            ),
+            base + 5 * 60_000L
+        )
+        assertTrue(firstShaping.isActive)
+        assertTrue(firstShaping.isRunning)
+        assertFalse(firstShaping.usesChronometer)
+        assertEquals(20 * 60_000L, firstShaping.totalMs)
+
+        val secondShaping = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.SECOND_SHAPING,
+                status = TimerStatus.IDLE
+            ),
+            base
+        )
+        assertTrue(secondShaping.isActive)
+        assertFalse(secondShaping.isRunning)
+
+        val coldProof = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.COLD_PROOF,
+                fridgeStartTimestamp = base,
+                status = TimerStatus.RUNNING,
+                startTimestamp = base
+            ),
+            base + 3_600_000L
+        )
+        assertTrue(coldProof.isActive)
+        assertTrue(coldProof.isRunning)
+        assertTrue(coldProof.usesChronometer)
+        assertEquals(base, coldProof.startTimestampMs)
+        assertEquals(3_600_000L, coldProof.elapsedMs)
+
+        val bakingOpen = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.BAKING,
+                ovenPhase = OvenPhase.OPEN,
+                status = TimerStatus.RUNNING,
+                startTimestamp = base
+            ),
+            base + 10 * 60_000L
+        )
+        assertTrue(bakingOpen.isActive)
+        assertTrue(bakingOpen.isRunning)
+        assertEquals(20 * 60_000L, bakingOpen.totalMs)
+        assertTrue(bakingOpen.subtitle.contains("240°C"))
+
+        val completed = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.COMPLETED,
+                status = TimerStatus.FINISHED
+            ),
+            base
+        )
+        assertFalse(completed.isActive)
     }
 
     private fun calendarAt(
