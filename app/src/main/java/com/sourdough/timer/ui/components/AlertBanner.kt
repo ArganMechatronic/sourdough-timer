@@ -40,14 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourdough.timer.data.AppLanguage
-import com.sourdough.timer.data.FermentationStep
-import com.sourdough.timer.data.TimeFormatting
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.ui.theme.SourdoughColors
 
 @Composable
 fun ActiveAlertBanner(
-    activeStep: FermentationStep?,
+    activeTarget: BakeAlarmTarget?,
     baseStartTs: Long,
     lang: AppLanguage,
     strings: AppStrings,
@@ -67,19 +66,19 @@ fun ActiveAlertBanner(
     )
 
     AnimatedVisibility(
-        visible = activeStep != null,
+        visible = activeTarget != null,
         enter = fadeIn() + expandVertically(),
         exit = fadeOut() + shrinkVertically(),
         modifier = modifier
     ) {
-        if (activeStep != null) {
-            val title = if (activeStep.id == 8) {
-                strings.alertFinalTitle
-            } else {
-                strings.alertStepTitle(activeStep.name(lang))
+        if (activeTarget != null) {
+            val title = activeTarget.alertTitle(lang, strings)
+            val targetOffsetMs = when (activeTarget) {
+                is BakeAlarmTarget.BulkStepTarget -> activeTarget.step.offsetMs
+                is BakeAlarmTarget.FirstShapingTarget -> activeTarget.durationMinutes * 60_000L
+                is BakeAlarmTarget.OvenPhaseTarget -> activeTarget.durationMinutes * 60_000L
             }
-            val clock = TimeFormatting.formatClock(baseStartTs + activeStep.offsetMs)
-            val subtitle = strings.alertSub(activeStep.offsetLabel, clock)
+            val subtitle = activeTarget.alertSubtitle(baseStartTs + targetOffsetMs, lang, strings)
 
             Surface(
                 shape = RoundedCornerShape(16.dp),

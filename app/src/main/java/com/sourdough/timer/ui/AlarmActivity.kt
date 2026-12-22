@@ -46,8 +46,7 @@ import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.data.SourdoughState
-import com.sourdough.timer.data.TimeFormatting
-import com.sourdough.timer.data.findStepById
+import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.theme.SourdoughColors
 import com.sourdough.timer.ui.theme.SourdoughTimerTheme
@@ -71,19 +70,12 @@ class AlarmActivity : ComponentActivity() {
             SourdoughTimerTheme {
                 val state by app.dataStore.stateFlow.collectAsState(initial = SourdoughState())
                 val strings = Strings.forLang(state.lang)
-                val stepId = state.activeAlertId ?: initialStepId
-                val step = findStepById(stepId)
+                val targetId = state.activeAlertId ?: initialStepId
+                val target = resolveAlarmTarget(targetId, state)
 
-                val title = when {
-                    step == null -> strings.appTitle
-                    step.id == 8 -> strings.alertFinalTitle
-                    else -> strings.alertStepTitle(step.name(state.lang))
-                }
-                val subtitle = if (step != null) {
-                    strings.alertSub(step.offsetLabel, TimeFormatting.formatClock(scheduledAtMs))
-                } else {
-                    strings.notificationBody
-                }
+                val title = target?.alertTitle(state.lang, strings) ?: strings.appTitle
+                val subtitle = target?.alertSubtitle(scheduledAtMs, state.lang, strings)
+                    ?: strings.notificationBody
 
                 Box(
                     modifier = Modifier
@@ -133,7 +125,7 @@ class AlarmActivity : ComponentActivity() {
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Button(
-                            onClick = { handleAcknowledge(app, stepId) },
+                            onClick = { handleAcknowledge(app, targetId) },
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,

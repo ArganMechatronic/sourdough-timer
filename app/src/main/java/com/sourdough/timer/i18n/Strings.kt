@@ -81,7 +81,71 @@ data class AppStrings(
     val toastFutureTime: String,
     val toastTimeSet: (String) -> String,
     val toastNotifEnabled: String,
-    val toastNotifDenied: String
+    val toastNotifDenied: String,
+    // M3: Flour-based scaling & loaf count
+    val flourAmountLabel: String,
+    val flourInputHint: String,
+    val loafCountLabel: String,
+    val loafSingleWeightReadout: (Int, Int, Int) -> String,
+    val scalingLockedNote: String,
+    // M3: Stage labels
+    val stageBulkShort: String,
+    val stageShape1Short: String,
+    val stageShape2Short: String,
+    val stageFridgeShort: String,
+    val stageBakeShort: String,
+    val stageDoneShort: String,
+    // M3: Workflow transitions & stage screens
+    val remainingGenericLabel: (String) -> String,
+    val proceedFirstShapingBtn: String,
+    val firstShapingTitle: String,
+    val firstShapingDesc: (Int) -> String,
+    val firstShapingWaitLabel: (Int) -> String,
+    val firstShapingDoneTitle: String,
+    val firstShapingDoneSub: String,
+    val proceedSecondShapingBtn: String,
+    val secondShapingTitle: String,
+    val secondShapingDesc: String,
+    val secondShapingStep1: (Int, Int) -> String,
+    val secondShapingStep2: String,
+    val putInFridgeBtn: String,
+    val coldProofTitle: String,
+    val coldProofDesc: String,
+    val coldProofElapsedLabel: String,
+    val coldProofWindowLabel: String,
+    val coldProofStatusUnder: String,
+    val coldProofStatusOptimal: String,
+    val coldProofStatusOver: String,
+    val coldProofStartedAt: (String) -> String,
+    val startBakingBtn: String,
+    val bakingTitle: String,
+    val ovenPhaseClosedLabel: String,
+    val ovenPhaseOpenLabel: String,
+    val ovenPhaseUpsideDownLabel: String,
+    val ovenPhaseClosedDesc: (Int, Int) -> String,
+    val ovenPhaseOpenDesc: (Int, Int) -> String,
+    val ovenPhaseUpsideDownDesc: (Int, Int) -> String,
+    val ovenPhaseCompleteTitle: String,
+    val ovenPhaseCompleteSub: String,
+    val ovenAllPhasesCompleteSub: String,
+    val startNextPhaseBtn: String,
+    val finishBakeBtn: String,
+    val bakingMultiLoafNote: (Int, Int) -> String,
+    val completedTitle: String,
+    val completedDesc: String,
+    val completedTotalPrepLabel: String,
+    val completedBatchLabel: String,
+    val completedCoolingNote: String,
+    val startNewBakeBtn: String,
+    val totalPrepMeta: (String) -> String,
+    // M3: Stage alarm copy
+    val alertFirstShapingTitle: String,
+    val alertFirstShapingSub: (Int, String) -> String,
+    val alertOvenClosedTitle: String,
+    val alertOvenOpenTitle: String,
+    val alertOvenUpsideDownTitle: String,
+    val alertOvenPhaseSub: (Int, Int, String) -> String,
+    val toastStageStarted: String
 )
 
 object Strings {
@@ -164,7 +228,81 @@ object Strings {
         toastFutureTime = "Choisis une heure de départ déjà passée ou actuelle.",
         toastTimeSet = { v -> "Départ réglé à $v." },
         toastNotifEnabled = "Notifications activées !",
-        toastNotifDenied = "Notifications refusées dans les réglages Android."
+        toastNotifDenied = "Notifications refusées dans les réglages Android.",
+        flourAmountLabel = "Farine totale (g)",
+        flourInputHint = "100 – 10000 g",
+        loafCountLabel = "Nombre de pains",
+        loafSingleWeightReadout = { loaves, singleG, totalG ->
+            if (loaves > 1) {
+                "$loaves pains • ~${singleG}g / pain • ${totalG}g total"
+            } else {
+                "1 pain • ~${totalG}g de pâte"
+            }
+        },
+        scalingLockedNote = "Réinitialisez la cuisson en cours pour modifier la farine ou le nombre de pains.",
+        stageBulkShort = "Pointage",
+        stageShape1Short = "Boule",
+        stageShape2Short = "Banneton",
+        stageFridgeShort = "Frigo",
+        stageBakeShort = "Four",
+        stageDoneShort = "Fini",
+        remainingGenericLabel = { dur -> "Restant ($dur) :" },
+        proceedFirstShapingBtn = "Passer au 1er façonnage",
+        firstShapingTitle = "1er façonnage (mise en boule)",
+        firstShapingDesc = { min -> "Façonnez la pâte en boule, couvrez et laissez reposer $min min." },
+        firstShapingWaitLabel = { min -> "Repos en boule ($min min)" },
+        firstShapingDoneTitle = "Détente en boule terminée",
+        firstShapingDoneSub = "La pâte est prête pour le façonnage final en banneton.",
+        proceedSecondShapingBtn = "Passer au façonnage banneton",
+        secondShapingTitle = "2e façonnage (banneton)",
+        secondShapingDesc = "Façonnez votre pâton en tension et placez-le dans le banneton fariné avant le réfrigérateur.",
+        secondShapingStep1 = { loaves, singleG ->
+            if (loaves > 1) {
+                "Façonnez les $loaves pâtons (~${singleG}g chacun) en bâtard ou en boule."
+            } else {
+                "Façonnez le pâton en bâtard ou en boule bien tendue."
+            }
+        },
+        secondShapingStep2 = "Placez soudure vers le haut dans un banneton fariné (farine de riz recommandée) et couvrez.",
+        putInFridgeBtn = "Mettre au frigo (Lancer le chronomètre)",
+        coldProofTitle = "Repos au froid (Frigo)",
+        coldProofDesc = "Le chronomètre mesure le temps écoulé au réfrigérateur, même si l'app est fermée ou redémarrée.",
+        coldProofElapsedLabel = "Temps au réfrigérateur",
+        coldProofWindowLabel = "Fenêtre recommandée : 8h à 24h",
+        coldProofStatusUnder = "Moins de 8h — fermentation lente en cours",
+        coldProofStatusOptimal = "Fenêtre optimale (8h–24h) — prêt pour la cuisson",
+        coldProofStatusOver = "Plus de 24h — enfournez rapidement",
+        coldProofStartedAt = { clock -> "Mis au frigo à $clock" },
+        startBakingBtn = "Démarrer la cuisson",
+        bakingTitle = "Cuisson au four",
+        ovenPhaseClosedLabel = "1. Cocotte fermée",
+        ovenPhaseOpenLabel = "2. Cocotte ouverte",
+        ovenPhaseUpsideDownLabel = "3. Pain retourné",
+        ovenPhaseClosedDesc = { min, temp -> "Enfournez dans la cocotte préchauffée à ${temp}°C, couvercle fermé pendant $min min." },
+        ovenPhaseOpenDesc = { min, temp -> "Retirez le couvercle et poursuivez à ${temp}°C pendant $min min." },
+        ovenPhaseUpsideDownDesc = { min, temp -> "Sortez le pain de la cocotte et placez-le à l'envers sur la grille à ${temp}°C pendant $min min." },
+        ovenPhaseCompleteTitle = "Phase de cuisson terminée !",
+        ovenPhaseCompleteSub = "Ouvrez le four pour passer à l'étape suivante.",
+        ovenAllPhasesCompleteSub = "Votre pain est parfaitement cuit !",
+        startNextPhaseBtn = "Démarrer l'étape suivante",
+        finishBakeBtn = "Terminer la cuisson",
+        bakingMultiLoafNote = { loaves, singleG ->
+            "Note ($loaves pains • ~${singleG}g/pain) : cuisez en fournées successives ou avec plusieurs cocottes."
+        },
+        completedTitle = "Cuisson terminée !",
+        completedDesc = "Bravo ! Votre pain au levain est prêt.",
+        completedTotalPrepLabel = "Temps total de préparation",
+        completedBatchLabel = "Fournée",
+        completedCoolingNote = "Laissez refroidir sur une grille pendant au moins 1 heure avant de trancher.",
+        startNewBakeBtn = "Nouvelle cuisson",
+        totalPrepMeta = { dur -> "Préparation totale : $dur" },
+        alertFirstShapingTitle = "Repos en boule terminé !",
+        alertFirstShapingSub = { min, clock -> "1er façonnage ($min min) terminé à $clock" },
+        alertOvenClosedTitle = "Fin cuisson à couvert !",
+        alertOvenOpenTitle = "Fin cuisson à découvert !",
+        alertOvenUpsideDownTitle = "Cuisson finale terminée !",
+        alertOvenPhaseSub = { min, temp, clock -> "Phase ${min} min (${temp}°C) terminée à $clock" },
+        toastStageStarted = "Étape démarrée ! Alarme programmée."
     )
 
     private val en = AppStrings(
@@ -246,7 +384,81 @@ object Strings {
         toastFutureTime = "Please choose a current or past start time.",
         toastTimeSet = { v -> "Start time set to $v." },
         toastNotifEnabled = "Notifications enabled!",
-        toastNotifDenied = "Notifications are disabled in Android settings."
+        toastNotifDenied = "Notifications are disabled in Android settings.",
+        flourAmountLabel = "Total flour (g)",
+        flourInputHint = "100 – 10000 g",
+        loafCountLabel = "Loaf count",
+        loafSingleWeightReadout = { loaves, singleG, totalG ->
+            if (loaves > 1) {
+                "$loaves loaves • ~${singleG}g / loaf • ${totalG}g total"
+            } else {
+                "1 loaf • ~${totalG}g dough"
+            }
+        },
+        scalingLockedNote = "Reset the active bake to change flour weight or loaf count.",
+        stageBulkShort = "Bulk",
+        stageShape1Short = "Ball",
+        stageShape2Short = "Banneton",
+        stageFridgeShort = "Fridge",
+        stageBakeShort = "Bake",
+        stageDoneShort = "Done",
+        remainingGenericLabel = { dur -> "Remaining ($dur):" },
+        proceedFirstShapingBtn = "Proceed to First Shaping",
+        firstShapingTitle = "First Shaping (Ball & Rest)",
+        firstShapingDesc = { min -> "Shape dough into a ball, cover, and wait $min min." },
+        firstShapingWaitLabel = { min -> "Covered ball rest ($min min)" },
+        firstShapingDoneTitle = "Ball rest complete",
+        firstShapingDoneSub = "Your dough is relaxed and ready for final banneton shaping.",
+        proceedSecondShapingBtn = "Proceed to Banneton Shaping",
+        secondShapingTitle = "Second Shaping (Banneton)",
+        secondShapingDesc = "Shape the loaf with surface tension and place it in a floured banneton before going into the fridge.",
+        secondShapingStep1 = { loaves, singleG ->
+            if (loaves > 1) {
+                "Shape all $loaves loaves (~${singleG}g each) into tight batards or boules."
+            } else {
+                "Shape the dough into a tight batard or boule with good surface tension."
+            }
+        },
+        secondShapingStep2 = "Place seam-side up in a floured banneton (rice flour preferred) and cover.",
+        putInFridgeBtn = "Put in Fridge (Start Chronometer)",
+        coldProofTitle = "Cold Proof (Fridge)",
+        coldProofDesc = "Chronometer tracks elapsed time in the fridge, surviving app restart and reboot.",
+        coldProofElapsedLabel = "Time in refrigerator",
+        coldProofWindowLabel = "Recommended window: 8h–24h",
+        coldProofStatusUnder = "Under 8h — cold fermentation in progress",
+        coldProofStatusOptimal = "Optimal window (8h–24h) — ready to bake",
+        coldProofStatusOver = "Over 24h — bake soon",
+        coldProofStartedAt = { clock -> "Put in fridge at $clock" },
+        startBakingBtn = "Start Baking",
+        bakingTitle = "Oven Baking",
+        ovenPhaseClosedLabel = "1. Dutch oven closed",
+        ovenPhaseOpenLabel = "2. Dutch oven open",
+        ovenPhaseUpsideDownLabel = "3. Upside down",
+        ovenPhaseClosedDesc = { min, temp -> "Load into preheated Dutch oven at ${temp}°C, lid closed for $min min." },
+        ovenPhaseOpenDesc = { min, temp -> "Remove the lid and bake uncovered at ${temp}°C for $min min." },
+        ovenPhaseUpsideDownDesc = { min, temp -> "Remove loaf from Dutch oven and place upside down on rack at ${temp}°C for $min min." },
+        ovenPhaseCompleteTitle = "Oven phase complete!",
+        ovenPhaseCompleteSub = "Adjust the loaf/lid and start the next phase.",
+        ovenAllPhasesCompleteSub = "Your sourdough bread is baked!",
+        startNextPhaseBtn = "Start Next Phase",
+        finishBakeBtn = "Finish Bake",
+        bakingMultiLoafNote = { loaves, singleG ->
+            "Batch note ($loaves loaves • ~${singleG}g/loaf): bake sequentially or side-by-side in separate Dutch ovens."
+        },
+        completedTitle = "Bake Completed!",
+        completedDesc = "Your sourdough bake is finished.",
+        completedTotalPrepLabel = "Total preparation time",
+        completedBatchLabel = "Batch",
+        completedCoolingNote = "Let cool on a wire rack for at least 1 hour before slicing.",
+        startNewBakeBtn = "Start New Bake",
+        totalPrepMeta = { dur -> "Total prep: $dur" },
+        alertFirstShapingTitle = "First shaping rest complete!",
+        alertFirstShapingSub = { min, clock -> "Ball rest ($min min) ended at $clock" },
+        alertOvenClosedTitle = "Covered bake complete!",
+        alertOvenOpenTitle = "Uncovered bake complete!",
+        alertOvenUpsideDownTitle = "Final bake complete!",
+        alertOvenPhaseSub = { min, temp, clock -> "${min} min phase (${temp}°C) ended at $clock" },
+        toastStageStarted = "Stage started! Alarm scheduled."
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

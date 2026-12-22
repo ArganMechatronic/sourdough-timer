@@ -12,7 +12,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        val stepId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
+        val targetId = intent.getIntExtra(NotificationHelper.EXTRA_STEP_ID, -1)
 
         AlarmPlaybackService.stop(context.applicationContext)
 
@@ -23,7 +23,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 when (action) {
                     NotificationHelper.ACTION_ACK_STEP -> {
                         dataStore.updateState { state ->
-                            val newChecked = if (stepId > 0) state.checkedIds + stepId else state.checkedIds
+                            val newChecked = if (targetId > 0) state.checkedIds + targetId else state.checkedIds
                             state.copy(
                                 checkedIds = newChecked,
                                 activeAlertId = null

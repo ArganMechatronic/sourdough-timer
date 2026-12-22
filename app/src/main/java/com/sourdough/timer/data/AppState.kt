@@ -79,6 +79,12 @@ data class SourdoughState(
     val lang: AppLanguage = AppLanguage.FR,
     val activeTab: AppTab = AppTab.TIMER,
     val scale: Int = 1,
+    val flourGrams: Int = ScalingCalculator.DEFAULT_FLOUR_GRAMS,
+    val loafCount: Int = ScalingCalculator.DEFAULT_LOAF_COUNT,
+    val bakeStage: BakeStage = BakeStage.BULK_FERMENTATION,
+    val ovenPhase: OvenPhase = OvenPhase.CLOSED,
+    val fridgeStartTimestamp: Long? = null,
+    val accumulatedPrepMs: Long = 0L,
     val checkedIngredients: Set<String> = emptySet(),
     val status: TimerStatus = TimerStatus.IDLE,
     val startTimestamp: Long? = null,
@@ -108,6 +114,63 @@ data class SourdoughState(
     fun nextPendingStep(nowMs: Long): FermentationStep? {
         val elapsed = elapsedMs(nowMs)
         return FERMENTATION_STEPS.firstOrNull { elapsed < it.offsetMs }
+    }
+
+    fun currentTimings(): ScaledTimings = ScalingCalculator.timings(flourGrams, loafCount)
+
+    fun currentIngredients(): ScaledIngredients = ScalingCalculator.ingredients(flourGrams, loafCount)
+
+    fun scaledBulkSteps(): List<FermentationStep> =
+        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount)
+
+    fun currentStageDurationMs(): Long = activeStageDurationMs(this)
+
+    fun fridgeElapsedMs(nowMs: Long): Long {
+        val fridgeStart = fridgeStartTimestamp ?: return 0L
+        return (nowMs - fridgeStart).coerceAtLeast(0L)
+    }
+
+    fun currentStageElapsedMs(nowMs: Long): Long = when (bakeStage) {
+        BakeStage.COLD_PROOF -> fridgeElapsedMs(nowMs)
+        BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> 0L
+        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING -> {
+            val durationMs = currentStageDurationMs()
+            when (status) {
+                TimerStatus.IDLE -> 0L
+                TimerStatus.PAUSED -> pausedElapsedMs.coerceIn(0L, durationMs)
+                TimerStatus.FINISHED -> durationMs
+                TimerStatus.RUNNING -> {
+                    val start = startTimestamp ?: return 0L
+                    (nowMs - start).coerceAtLeast(0L)
+                }
+            }
+        }
+    }
+
+    fun nextPendingScaledStep(nowMs: Long): FermentationStep? {
+        if (bakeStage != BakeStage.BULK_FERMENTATION) return null
+        val elapsed = currentStageElapsedMs(nowMs)
+        return scaledBulkSteps().firstOrNull { elapsed < it.offsetMs }
+    }
+
+    fun totalBakePrepMs(nowMs: Long): Long = when (bakeStage) {
+        BakeStage.COMPLETED -> accumulatedPrepMs
+        BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
+        BakeStage.SECOND_SHAPING -> accumulatedPrepMs
+        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING ->
+            accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
+    }
+
+    fun isScalingLocked(): Boolean =
+        status != TimerStatus.IDLE || bakeStage != BakeStage.BULK_FERMENTATION
+
+    fun currentOvenTarget(): BakeAlarmTarget.OvenPhaseTarget {
+        val tm = currentTimings()
+        return BakeAlarmTarget.OvenPhaseTarget(
+            phase = ovenPhase,
+            durationMinutes = tm.ovenDurationMinutes(ovenPhase),
+            tempC = tm.ovenTempC(ovenPhase)
+        )
     }
 }
 
