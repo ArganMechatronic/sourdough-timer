@@ -35,7 +35,20 @@ data class CrumbExtraStrings(
     val bakeNameHint: String,
     val toastServerSaved: String,
     val toastSyncSuccess: (Int) -> String,
-    val toastSyncFailed: (String) -> String
+    val toastSyncFailed: (String) -> String,
+    // Oven scoring / grignage guide
+    val scoringGuideBtn: String,
+    val scoringGuideTitle: String,
+    val scoringEarTitle: String,
+    val scoringEarTip: String,
+    val scoringCrossTitle: String,
+    val scoringCrossTip: String,
+    val scoringSquareTitle: String,
+    val scoringSquareTip: String,
+    val scoringWheatTitle: String,
+    val scoringWheatTip: String,
+    val scoringSpiralTitle: String,
+    val scoringSpiralTip: String
 )
 
 data class AppStrings(
@@ -297,6 +310,18 @@ data class AppStrings(
     val toastServerSaved: String get() = extras.toastServerSaved
     val toastSyncSuccess: (Int) -> String get() = extras.toastSyncSuccess
     val toastSyncFailed: (String) -> String get() = extras.toastSyncFailed
+    val scoringGuideBtn: String get() = extras.scoringGuideBtn
+    val scoringGuideTitle: String get() = extras.scoringGuideTitle
+    val scoringEarTitle: String get() = extras.scoringEarTitle
+    val scoringEarTip: String get() = extras.scoringEarTip
+    val scoringCrossTitle: String get() = extras.scoringCrossTitle
+    val scoringCrossTip: String get() = extras.scoringCrossTip
+    val scoringSquareTitle: String get() = extras.scoringSquareTitle
+    val scoringSquareTip: String get() = extras.scoringSquareTip
+    val scoringWheatTitle: String get() = extras.scoringWheatTitle
+    val scoringWheatTip: String get() = extras.scoringWheatTip
+    val scoringSpiralTitle: String get() = extras.scoringSpiralTitle
+    val scoringSpiralTip: String get() = extras.scoringSpiralTip
 
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -549,7 +574,7 @@ object Strings {
             prepTipsTitle = "Farines et levain",
             prepFlourTip = { w, wh, r -> "Mélange recommandé : ${w}g blé blanche, ${wh}g complète ou grand épeautre, ${r}g seigle." },
             prepStarterTip = { sMin, sMax, water, flour -> "Levain du matin : ${sMin}–${sMax}g levain mature + ${water}g eau + ${flour}g farine." },
-            bulkFoldTip = "Effectuez 7 séries de rabats pendant le pointage pour renforcer le gluten.",
+            bulkFoldTip = "Effectuez 6 séries de rabats régulièrement espacées pendant le pointage pour renforcer le gluten.",
             settingsRingtoneLabel = "Sonnerie",
             settingsRingtonePickerTitle = "Choisir la sonnerie d'alarme",
             defaultRingtoneLabel = "Par défaut",
@@ -573,7 +598,19 @@ object Strings {
             bakeNameHint = "Nom optionnel",
             toastServerSaved = "URL du serveur enregistrée.",
             toastSyncSuccess = { n -> "$n cuisson(s) synchronisée(s)." },
-            toastSyncFailed = { msg -> "Échec de sync : $msg" }
+            toastSyncFailed = { msg -> "Échec de sync : $msg" },
+            scoringGuideBtn = "Grignage",
+            scoringGuideTitle = "Modèles de grignage",
+            scoringEarTitle = "Grigne unique",
+            scoringEarTip = "1 entaille profonde en arc à 30–45° sur le côté pour une belle grigne.",
+            scoringCrossTitle = "Croix",
+            scoringCrossTip = "2 entailles perpendiculaires au centre pour une ouverture symétrique.",
+            scoringSquareTitle = "Carré / Polka",
+            scoringSquareTip = "4 coupes autour du sommet pour un développement équilibré et croustillant.",
+            scoringWheatTitle = "Épi",
+            scoringWheatTip = "1 grande coupe d'expansion + fines incisions en feuilles sur le côté.",
+            scoringSpiralTitle = "Courbe en S",
+            scoringSpiralTip = "1 grande entaille fluide en S pour une double ouverture élégante."
         )
     )
 
@@ -820,7 +857,7 @@ object Strings {
             prepTipsTitle = "Flour & starter notes",
             prepFlourTip = { w, wh, r -> "Recommended blend: ${w}g white wheat, ${wh}g wholemeal or spelt, ${r}g rye." },
             prepStarterTip = { sMin, sMax, water, flour -> "Morning starter: ${sMin}–${sMax}g mature starter + ${water}g water + ${flour}g flour." },
-            bulkFoldTip = "Perform 7 sets of stretch & folds across bulk fermentation to build gluten strength.",
+            bulkFoldTip = "Perform 6 evenly spaced sets of stretch & folds across bulk fermentation to build gluten strength.",
             settingsRingtoneLabel = "Alarm tone",
             settingsRingtonePickerTitle = "Select alarm tone",
             defaultRingtoneLabel = "System default",
@@ -844,7 +881,19 @@ object Strings {
             bakeNameHint = "Optional label",
             toastServerSaved = "Server URL saved.",
             toastSyncSuccess = { n -> "Synced $n bake(s)." },
-            toastSyncFailed = { msg -> "Sync failed: $msg" }
+            toastSyncFailed = { msg -> "Sync failed: $msg" },
+            scoringGuideBtn = "Scoring",
+            scoringGuideTitle = "Scoring Patterns",
+            scoringEarTitle = "Single Ear",
+            scoringEarTip = "1 deep curved slash at 30–45° along the side for a classic raised ear.",
+            scoringCrossTitle = "Cross",
+            scoringCrossTip = "2 perpendicular cuts across the center for an even, rustic bloom.",
+            scoringSquareTitle = "Square / Polka",
+            scoringSquareTip = "4 framing cuts around the crown for balanced rise and crisp corners.",
+            scoringWheatTitle = "Wheat Stalk",
+            scoringWheatTip = "1 deep expansion slash paired with shallow angled leaf nicks.",
+            scoringSpiralTitle = "S-Curve",
+            scoringSpiralTip = "1 sweeping S-shaped slash across the top for a dramatic twin bloom."
         )
     )
 

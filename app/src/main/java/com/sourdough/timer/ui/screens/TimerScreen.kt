@@ -1,6 +1,7 @@
 package com.sourdough.timer.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -66,8 +68,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -2167,6 +2173,7 @@ private fun OvenBakingCard(
     val isFinished = state.status == TimerStatus.FINISHED
     var showPauseConfirmDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showScoringDialog by remember { mutableStateOf(false) }
 
     val phaseTitle = when (phase) {
         OvenPhase.CLOSED -> strings.ovenPhaseClosedLabel
@@ -2492,6 +2499,27 @@ private fun OvenBakingCard(
                         Text(text = strings.btnReset, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+
+                if (state.status == TimerStatus.IDLE) {
+                    TextButton(
+                        onClick = { showScoringDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCut,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.scoringGuideBtn,
+                            color = colors.accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
             if (state.status == TimerStatus.RUNNING) {
@@ -2581,7 +2609,34 @@ private fun OvenBakingCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted
             )
+            TextButton(
+                onClick = {
+                    showInfoDialog = false
+                    showScoringDialog = true
+                },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCut,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = strings.scoringGuideTitle,
+                    color = colors.accent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
+    }
+
+    if (showScoringDialog) {
+        ScoringGuideDialog(
+            strings = strings,
+            onDismiss = { showScoringDialog = false }
+        )
     }
 
     if (showPauseConfirmDialog) {
@@ -2629,6 +2684,178 @@ private fun OvenBakingCard(
                 }
             }
         )
+    }
+}
+
+private enum class ScoringPattern {
+    SINGLE_EAR,
+    CROSS,
+    SQUARE,
+    WHEAT_STALK,
+    S_CURVE
+}
+
+@Composable
+private fun ScoringGuideDialog(
+    strings: AppStrings,
+    onDismiss: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    val patterns = listOf(
+        Triple(ScoringPattern.SINGLE_EAR, strings.scoringEarTitle, strings.scoringEarTip),
+        Triple(ScoringPattern.CROSS, strings.scoringCrossTitle, strings.scoringCrossTip),
+        Triple(ScoringPattern.SQUARE, strings.scoringSquareTitle, strings.scoringSquareTip),
+        Triple(ScoringPattern.WHEAT_STALK, strings.scoringWheatTitle, strings.scoringWheatTip),
+        Triple(ScoringPattern.S_CURVE, strings.scoringSpiralTitle, strings.scoringSpiralTip)
+    )
+
+    StageInfoDialog(
+        title = strings.scoringGuideTitle,
+        closeLabel = strings.closeBtn,
+        onDismiss = onDismiss
+    ) {
+        patterns.forEach { (pattern, title, tip) ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.background,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ScoringPatternDiagram(
+                        pattern = pattern,
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = colors.text
+                        )
+                        Text(
+                            text = tip,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoringPatternDiagram(
+    pattern: ScoringPattern,
+    modifier: Modifier = Modifier
+) {
+    val colors = SourdoughTheme.colors
+    val loafColor = colors.accent.copy(alpha = 0.24f)
+    val rimColor = colors.accent
+    val cutColor = colors.text
+    val accentCutColor = colors.accentLight
+
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension * 0.44f
+
+        drawCircle(color = loafColor, radius = r, center = Offset(cx, cy))
+        drawCircle(
+            color = rimColor,
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.dp.toPx())
+        )
+
+        val deepStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+        val lightStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+
+        when (pattern) {
+            ScoringPattern.SINGLE_EAR -> {
+                val p = Path().apply {
+                    moveTo(cx - r * 0.48f, cy + r * 0.46f)
+                    cubicTo(
+                        cx - r * 0.40f, cy - r * 0.12f,
+                        cx + r * 0.02f, cy - r * 0.46f,
+                        cx + r * 0.50f, cy - r * 0.42f
+                    )
+                }
+                drawPath(p, color = cutColor, style = deepStroke)
+            }
+
+            ScoringPattern.CROSS -> {
+                drawLine(
+                    color = cutColor,
+                    start = Offset(cx, cy - r * 0.62f),
+                    end = Offset(cx, cy + r * 0.62f),
+                    strokeWidth = deepStroke.width,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = cutColor,
+                    start = Offset(cx - r * 0.62f, cy),
+                    end = Offset(cx + r * 0.62f, cy),
+                    strokeWidth = deepStroke.width,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            ScoringPattern.SQUARE -> {
+                val d = r * 0.44f
+                val ext = r * 0.14f
+                drawLine(cutColor, Offset(cx - d - ext, cy - d), Offset(cx + d + ext, cy - d), deepStroke.width, StrokeCap.Round)
+                drawLine(cutColor, Offset(cx - d - ext, cy + d), Offset(cx + d + ext, cy + d), deepStroke.width, StrokeCap.Round)
+                drawLine(cutColor, Offset(cx - d, cy - d - ext), Offset(cx - d, cy + d + ext), deepStroke.width, StrokeCap.Round)
+                drawLine(cutColor, Offset(cx + d, cy - d - ext), Offset(cx + d, cy + d + ext), deepStroke.width, StrokeCap.Round)
+            }
+
+            ScoringPattern.WHEAT_STALK -> {
+                val mainCut = Path().apply {
+                    moveTo(cx - r * 0.46f, cy + r * 0.48f)
+                    cubicTo(
+                        cx - r * 0.48f, cy - r * 0.05f,
+                        cx - r * 0.15f, cy - r * 0.44f,
+                        cx + r * 0.25f, cy - r * 0.50f
+                    )
+                }
+                drawPath(mainCut, color = cutColor, style = deepStroke)
+                val stem = Path().apply {
+                    moveTo(cx + r * 0.05f, cy + r * 0.54f)
+                    quadraticTo(cx + r * 0.22f, cy + r * 0.05f, cx + r * 0.44f, cy - r * 0.34f)
+                }
+                drawPath(stem, color = accentCutColor, style = lightStroke)
+                val nicks = listOf(
+                    Offset(cx + r * 0.12f, cy + r * 0.28f) to Offset(cx + r * 0.34f, cy + r * 0.22f),
+                    Offset(cx + r * 0.20f, cy + r * 0.06f) to Offset(cx + r * 0.42f, cy + r * 0.00f),
+                    Offset(cx + r * 0.28f, cy - r * 0.14f) to Offset(cx + r * 0.50f, cy - r * 0.18f)
+                )
+                for ((start, end) in nicks) {
+                    drawLine(accentCutColor, start, end, lightStroke.width, StrokeCap.Round)
+                }
+            }
+
+            ScoringPattern.S_CURVE -> {
+                val p = Path().apply {
+                    moveTo(cx - r * 0.50f, cy + r * 0.46f)
+                    cubicTo(
+                        cx - r * 0.52f, cy - r * 0.12f,
+                        cx + r * 0.52f, cy + r * 0.12f,
+                        cx + r * 0.50f, cy - r * 0.46f
+                    )
+                }
+                drawPath(p, color = cutColor, style = deepStroke)
+            }
+        }
     }
 }
 
