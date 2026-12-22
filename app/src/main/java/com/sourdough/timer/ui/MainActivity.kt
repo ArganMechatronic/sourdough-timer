@@ -1,11 +1,8 @@
 package com.sourdough.timer.ui
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,12 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sourdough.timer.data.AppTab
+import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.data.findStepById
 import com.sourdough.timer.i18n.Strings
@@ -56,8 +53,11 @@ import com.sourdough.timer.ui.components.AppHeader
 import com.sourdough.timer.ui.components.SegmentedTabs
 import com.sourdough.timer.ui.screens.RecipeScreen
 import com.sourdough.timer.ui.screens.TimerScreen
-import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.DarkSourdoughColors
+import com.sourdough.timer.ui.theme.LightSourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTheme
 import com.sourdough.timer.ui.theme.SourdoughTimerTheme
+import com.sourdough.timer.ui.theme.isDarkTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -65,23 +65,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                SourdoughColors.Background.toArgb(),
-                SourdoughColors.Background.toArgb()
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                SourdoughColors.Background.toArgb(),
-                SourdoughColors.Background.toArgb()
-            )
-        )
 
         setContent {
-            SourdoughTimerTheme {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val isDark = isDarkTheme(state.themeMode)
+
+            LaunchedEffect(isDark) {
+                val bgArgb = (if (isDark) DarkSourdoughColors.background else LightSourdoughColors.background).toArgb()
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(bgArgb)
+                } else {
+                    SystemBarStyle.light(bgArgb, bgArgb)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+
+            SourdoughTimerTheme(themeMode = state.themeMode) {
                 SourdoughAppRoot(
-                    viewModel = viewModel,
-                    onOpenExactAlarmSettings = { openExactAlarmSettings() },
-                    onOpenAppNotificationSettings = { openAppNotificationSettings() }
+                    state = state,
+                    viewModel = viewModel
                 )
             }
         }
@@ -91,45 +96,16 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshPermissionStatus()
     }
-
-    private fun openExactAlarmSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            try {
-                startActivity(intent)
-            } catch (_: Exception) {
-                openAppNotificationSettings()
-            }
-        }
-    }
-
-    private fun openAppNotificationSettings() {
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            startActivity(fallback)
-        }
-    }
 }
 
 @Composable
 private fun SourdoughAppRoot(
-    viewModel: SourdoughViewModel,
-    onOpenExactAlarmSettings: () -> Unit,
-    onOpenAppNotificationSettings: () -> Unit
+    state: SourdoughState,
+    viewModel: SourdoughViewModel
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val colors = SourdoughTheme.colors
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val canPostNotifications by viewModel.canPostNotifications.collectAsStateWithLifecycle()
-    val canScheduleExactAlarms by viewModel.canScheduleExactAlarms.collectAsStateWithLifecycle()
 
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -159,13 +135,13 @@ private fun SourdoughAppRoot(
     }
 
     Scaffold(
-        containerColor = SourdoughColors.Background,
+        containerColor = colors.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = SourdoughColors.Text,
-                    contentColor = Color.White,
+                    containerColor = colors.snackbarContainer,
+                    contentColor = colors.snackbarContent,
                     shape = RoundedCornerShape(10.dp)
                 )
             }
@@ -190,12 +166,13 @@ private fun SourdoughAppRoot(
                 AppHeader(
                     strings = strings,
                     lang = state.lang,
+                    themeMode = state.themeMode,
                     muted = state.muted,
                     feedReminderEnabled = state.feedReminderEnabled,
                     feedReminderHour = state.feedReminderHour,
                     feedReminderMinute = state.feedReminderMinute,
                     onLanguageSelected = viewModel::setLanguage,
-                    onTestSound = viewModel::testSound,
+                    onCycleThemeMode = viewModel::cycleThemeMode,
                     onToggleMute = viewModel::toggleMute,
                     onUpdateFeedReminder = viewModel::updateFeedReminder
                 )
@@ -217,13 +194,20 @@ private fun SourdoughAppRoot(
                 )
 
                 when (state.activeTab) {
+                    AppTab.RECIPE -> {
+                        RecipeScreen(
+                            state = state,
+                            strings = strings,
+                            onScaleSelected = viewModel::setScale,
+                            onToggleIngredient = viewModel::toggleIngredient,
+                            onJumpToTimer = { viewModel.setActiveTab(AppTab.TIMER) }
+                        )
+                    }
                     AppTab.TIMER -> {
                         TimerScreen(
                             state = state,
                             nowMs = nowMs,
                             strings = strings,
-                            canPostNotifications = canPostNotifications,
-                            canScheduleExactAlarms = canScheduleExactAlarms,
                             onStartPause = {
                                 viewModel.startOrPauseTimer(
                                     onRequestReset = { showResetDialog = true }
@@ -236,26 +220,7 @@ private fun SourdoughAppRoot(
                                     showResetDialog = true
                                 }
                             },
-                            onShiftEarlier = viewModel::shiftStartEarlier,
-                            onApplyCustomStart = viewModel::applyCustomStartTime,
-                            onToggleStep = viewModel::toggleStepChecked,
-                            onRequestNotificationPermission = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    onOpenAppNotificationSettings()
-                                }
-                            },
-                            onRequestExactAlarmPermission = onOpenExactAlarmSettings
-                        )
-                    }
-                    AppTab.RECIPE -> {
-                        RecipeScreen(
-                            state = state,
-                            strings = strings,
-                            onScaleSelected = viewModel::setScale,
-                            onToggleIngredient = viewModel::toggleIngredient,
-                            onJumpToTimer = { viewModel.setActiveTab(AppTab.TIMER) }
+                            onToggleStep = viewModel::toggleStepChecked
                         )
                     }
                 }
@@ -266,20 +231,20 @@ private fun SourdoughAppRoot(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor = SourdoughColors.Surface,
+            containerColor = colors.surface,
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
                     text = strings.resetModalTitle,
                     style = MaterialTheme.typography.titleLarge,
-                    color = SourdoughColors.Text
+                    color = colors.text
                 )
             },
             text = {
                 Text(
                     text = strings.resetModalDesc,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SourdoughColors.TextMuted
+                    color = colors.textMuted
                 )
             },
             confirmButton = {
@@ -290,8 +255,8 @@ private fun SourdoughAppRoot(
                     },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SourdoughColors.Alert,
-                        contentColor = Color.White
+                        containerColor = colors.alert,
+                        contentColor = colors.onAlert
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                 ) {
@@ -302,7 +267,7 @@ private fun SourdoughAppRoot(
                 TextButton(onClick = { showResetDialog = false }) {
                     Text(
                         text = strings.cancelBtn,
-                        color = SourdoughColors.TextMuted,
+                        color = colors.textMuted,
                         fontWeight = FontWeight.SemiBold
                     )
                 }

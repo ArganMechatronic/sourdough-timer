@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -40,7 +39,7 @@ import com.sourdough.timer.data.RECIPE_INGREDIENTS
 import com.sourdough.timer.data.RECIPE_STEPS
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.i18n.AppStrings
-import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTheme
 
 @Composable
 fun RecipeScreen(
@@ -51,6 +50,8 @@ fun RecipeScreen(
     onJumpToTimer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SourdoughTheme.colors
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -58,8 +59,8 @@ fun RecipeScreen(
         // Ingredients Card
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = SourdoughColors.Surface,
-            border = BorderStroke(1.dp, SourdoughColors.Border),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border),
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -78,12 +79,12 @@ fun RecipeScreen(
                         Text(
                             text = strings.ingredientsTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            color = SourdoughColors.Text
+                            color = colors.text
                         )
                         Text(
                             text = strings.ingredientsHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = SourdoughColors.TextMuted
+                            color = colors.textMuted
                         )
                     }
                 }
@@ -106,8 +107,8 @@ fun RecipeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     RECIPE_INGREDIENTS.forEach { ingredient ->
                         val isChecked = ingredient.id in state.checkedIngredients
-                        val bg = if (isChecked) SourdoughColors.SuccessSoft else SourdoughColors.Background
-                        val border = if (isChecked) SourdoughColors.SuccessBorder else SourdoughColors.Border
+                        val bg = if (isChecked) colors.successSoft else colors.background
+                        val border = if (isChecked) colors.successBorder else colors.border
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -129,9 +130,9 @@ fun RecipeScreen(
                                     checked = isChecked,
                                     onCheckedChange = { onToggleIngredient(ingredient.id) },
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = SourdoughColors.Success,
-                                        uncheckedColor = SourdoughColors.TextMuted,
-                                        checkmarkColor = Color.White
+                                        checkedColor = colors.success,
+                                        uncheckedColor = colors.textMuted,
+                                        checkmarkColor = colors.onSuccess
                                     )
                                 )
                                 Column(
@@ -145,12 +146,12 @@ fun RecipeScreen(
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
                                         ),
-                                        color = if (isChecked) SourdoughColors.TextMuted else SourdoughColors.Text
+                                        color = if (isChecked) colors.textMuted else colors.text
                                     )
                                     Text(
                                         text = ingredient.detail(state.scale, state.lang),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = SourdoughColors.TextMuted
+                                        color = colors.textMuted
                                     )
                                 }
                             }
@@ -163,8 +164,8 @@ fun RecipeScreen(
         // Preparation Steps Card
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = SourdoughColors.Surface,
-            border = BorderStroke(1.dp, SourdoughColors.Border),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border),
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -178,19 +179,19 @@ fun RecipeScreen(
                     Text(
                         text = strings.prepTitle,
                         style = MaterialTheme.typography.titleMedium,
-                        color = SourdoughColors.Text
+                        color = colors.text
                     )
                     Text(
                         text = strings.prepHint,
                         style = MaterialTheme.typography.bodySmall,
-                        color = SourdoughColors.TextMuted
+                        color = colors.textMuted
                     )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RECIPE_STEPS.forEach { step ->
-                        val bg = if (step.highlight) SourdoughColors.AccentSoft else SourdoughColors.Background
-                        val border = if (step.highlight) SourdoughColors.AccentBorder else SourdoughColors.Border
+                        val bg = if (step.highlight) colors.accentSoft else colors.background
+                        val border = if (step.highlight) colors.accentBorder else colors.border
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -209,12 +210,12 @@ fun RecipeScreen(
                                     modifier = Modifier
                                         .size(28.dp)
                                         .clip(CircleShape)
-                                        .background(SourdoughColors.Accent),
+                                        .background(colors.accent),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = step.num.toString(),
-                                        color = Color.White,
+                                        color = colors.onAccent,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
@@ -227,12 +228,12 @@ fun RecipeScreen(
                                     Text(
                                         text = step.title(state.lang),
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = SourdoughColors.Text
+                                        color = colors.text
                                     )
                                     Text(
                                         text = step.body(state.lang),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = SourdoughColors.TextMuted
+                                        color = colors.textMuted
                                     )
 
                                     if (step.highlight) {
@@ -241,8 +242,8 @@ fun RecipeScreen(
                                             onClick = onJumpToTimer,
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = SourdoughColors.Accent,
-                                                contentColor = Color.White
+                                                containerColor = colors.accent,
+                                                contentColor = colors.onAccent
                                             ),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             modifier = Modifier.height(38.dp)
@@ -267,6 +268,32 @@ fun RecipeScreen(
                 }
             }
         }
+
+        // Primary CTA to proceed from Recipe & Ingredients into the Bake Timer
+        Button(
+            onClick = onJumpToTimer,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = colors.onAccent
+            ),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = strings.goToTimer,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -276,13 +303,14 @@ private fun ScaleChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = SourdoughTheme.colors
     if (selected) {
         Button(
             onClick = onClick,
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = SourdoughColors.Accent,
-                contentColor = Color.White
+                containerColor = colors.accent,
+                contentColor = colors.onAccent
             ),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             modifier = Modifier.height(38.dp)
@@ -297,10 +325,10 @@ private fun ScaleChip(
         OutlinedButton(
             onClick = onClick,
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, SourdoughColors.Border),
+            border = BorderStroke(1.dp, colors.border),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = SourdoughColors.SurfaceWarm,
-                contentColor = SourdoughColors.Text
+                containerColor = colors.surfaceWarm,
+                contentColor = colors.text
             ),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             modifier = Modifier.height(38.dp)

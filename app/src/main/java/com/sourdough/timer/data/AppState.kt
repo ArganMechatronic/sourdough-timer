@@ -17,12 +17,32 @@ enum class AppLanguage(val code: String) {
 }
 
 enum class AppTab(val code: String) {
-    TIMER("timer"),
-    RECIPE("recipe");
+    RECIPE("recipe"),
+    TIMER("timer");
 
     companion object {
         fun fromCode(code: String?): AppTab =
-            if (code == "recipe") RECIPE else TIMER
+            if (code == "timer") TIMER else RECIPE
+    }
+}
+
+enum class ThemeMode(val code: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    fun next(): ThemeMode = when (this) {
+        SYSTEM -> LIGHT
+        LIGHT -> DARK
+        DARK -> SYSTEM
+    }
+
+    companion object {
+        fun fromCode(code: String?): ThemeMode = when (code) {
+            "light" -> LIGHT
+            "dark" -> DARK
+            else -> SYSTEM
+        }
     }
 }
 
@@ -77,7 +97,8 @@ data class RecipeStep(
 
 data class SourdoughState(
     val lang: AppLanguage = AppLanguage.FR,
-    val activeTab: AppTab = AppTab.TIMER,
+    val activeTab: AppTab = AppTab.RECIPE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val scale: Int = 1,
     val checkedIngredients: Set<String> = emptySet(),
     val status: TimerStatus = TimerStatus.IDLE,
@@ -112,6 +133,16 @@ data class SourdoughState(
         val elapsed = elapsedMs(nowMs)
         return FERMENTATION_STEPS.firstOrNull { elapsed < it.offsetMs }
     }
+
+    fun afterReset(): SourdoughState = copy(
+        activeTab = AppTab.RECIPE,
+        status = TimerStatus.IDLE,
+        startTimestamp = null,
+        pausedElapsedMs = 0L,
+        checkedIds = emptySet(),
+        triggeredIds = emptySet(),
+        activeAlertId = null
+    )
 }
 
 const val TOTAL_MINUTES = 300

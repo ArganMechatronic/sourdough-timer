@@ -1,6 +1,7 @@
 package com.sourdough.timer.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,8 +24,9 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.BakeryDining
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -51,14 +53,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sourdough.timer.R
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
+import com.sourdough.timer.data.ThemeMode
 import com.sourdough.timer.i18n.AppStrings
-import com.sourdough.timer.ui.theme.SourdoughColors
+import com.sourdough.timer.ui.theme.SourdoughTheme
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -66,12 +71,13 @@ import java.util.Locale
 fun AppHeader(
     strings: AppStrings,
     lang: AppLanguage,
+    themeMode: ThemeMode,
     muted: Boolean,
     feedReminderEnabled: Boolean,
     feedReminderHour: Int,
     feedReminderMinute: Int,
     onLanguageSelected: (AppLanguage) -> Unit,
-    onTestSound: () -> Unit,
+    onCycleThemeMode: () -> Unit,
     onToggleMute: () -> Unit,
     onUpdateFeedReminder: (Boolean, Int, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -82,10 +88,16 @@ fun AppHeader(
         feedReminderHour.coerceIn(0, 23),
         feedReminderMinute.coerceIn(0, 59)
     )
+    val colors = SourdoughTheme.colors
+    val themeIcon = when (themeMode) {
+        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+        ThemeMode.DARK -> Icons.Rounded.DarkMode
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -94,17 +106,16 @@ fun AppHeader(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SourdoughColors.AccentSoft)
-                    .border(1.dp, SourdoughColors.Border, RoundedCornerShape(12.dp)),
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.accentSoft)
+                    .border(1.dp, colors.accentBorder, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.BakeryDining,
-                    contentDescription = null,
-                    tint = SourdoughColors.Accent,
-                    modifier = Modifier.size(26.dp)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_brand_emblem),
+                    contentDescription = strings.appTitle,
+                    modifier = Modifier.size(34.dp)
                 )
             }
 
@@ -112,14 +123,14 @@ fun AppHeader(
                 Text(
                     text = strings.appTitle,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = SourdoughColors.Text,
+                    color = colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = strings.appSubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SourdoughColors.TextMuted,
+                    color = colors.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -141,11 +152,11 @@ fun AppHeader(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (feedReminderEnabled) SourdoughColors.AccentBorder else SourdoughColors.Border
+                    if (feedReminderEnabled) colors.accentBorder else colors.border
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (feedReminderEnabled) SourdoughColors.AccentSoft else SourdoughColors.Surface,
-                    contentColor = if (feedReminderEnabled) SourdoughColors.Accent else SourdoughColors.TextMuted
+                    containerColor = if (feedReminderEnabled) colors.accentSoft else colors.surface,
+                    contentColor = if (feedReminderEnabled) colors.accent else colors.textMuted
                 ),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.height(38.dp)
@@ -169,25 +180,25 @@ fun AppHeader(
             }
 
             OutlinedButton(
-                onClick = onTestSound,
+                onClick = onCycleThemeMode,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, SourdoughColors.Border),
+                border = BorderStroke(1.dp, colors.border),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = SourdoughColors.Surface,
-                    contentColor = SourdoughColors.Text
+                    containerColor = colors.surface,
+                    contentColor = colors.text
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
                 modifier = Modifier.height(38.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
-                    contentDescription = null,
-                    tint = SourdoughColors.Accent,
+                    imageVector = themeIcon,
+                    contentDescription = strings.themeToggleDesc,
+                    tint = colors.accent,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = strings.testSound,
+                    text = strings.themeLabel(themeMode),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -198,11 +209,11 @@ fun AppHeader(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (muted) SourdoughColors.AlertMutedBorder else SourdoughColors.Border
+                    if (muted) colors.alertMutedBorder else colors.border
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (muted) SourdoughColors.AlertSoft else SourdoughColors.Surface,
-                    contentColor = if (muted) SourdoughColors.Alert else SourdoughColors.Text
+                    containerColor = if (muted) colors.alertSoft else colors.surface,
+                    contentColor = if (muted) colors.alert else colors.text
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.height(38.dp)
@@ -247,6 +258,7 @@ private fun FeedReminderDialog(
     onDismiss: () -> Unit,
     onSave: (Boolean, Int, Int) -> Unit
 ) {
+    val colors = SourdoughTheme.colors
     var enabled by remember(initialEnabled) { mutableStateOf(initialEnabled) }
     val timePickerState = rememberTimePickerState(
         initialHour = initialHour.coerceIn(0, 23),
@@ -256,13 +268,13 @@ private fun FeedReminderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SourdoughColors.Surface,
+        containerColor = colors.surface,
         shape = RoundedCornerShape(16.dp),
         title = {
             Text(
                 text = strings.feedReminderDialogTitle,
                 style = MaterialTheme.typography.titleLarge,
-                color = SourdoughColors.Text
+                color = colors.text
             )
         },
         text = {
@@ -273,15 +285,15 @@ private fun FeedReminderDialog(
                 Text(
                     text = strings.feedReminderDialogDesc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SourdoughColors.TextMuted
+                    color = colors.textMuted
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(SourdoughColors.SurfaceWarm)
-                        .border(1.dp, SourdoughColors.Border, RoundedCornerShape(12.dp))
+                        .background(colors.surfaceWarm)
+                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -290,15 +302,15 @@ private fun FeedReminderDialog(
                         text = strings.feedReminderEnableLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = SourdoughColors.Text,
+                        color = colors.text,
                         modifier = Modifier.weight(1f)
                     )
                     Switch(
                         checked = enabled,
                         onCheckedChange = { enabled = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = SourdoughColors.Accent
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accent
                         )
                     )
                 }
@@ -307,7 +319,7 @@ private fun FeedReminderDialog(
                     Text(
                         text = strings.feedReminderTimeLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = SourdoughColors.TextMuted
+                        color = colors.textMuted
                     )
                     Box(
                         modifier = Modifier.fillMaxWidth(),
@@ -316,15 +328,15 @@ private fun FeedReminderDialog(
                         TimePicker(
                             state = timePickerState,
                             colors = TimePickerDefaults.colors(
-                                clockDialColor = SourdoughColors.SurfaceWarm,
-                                selectorColor = SourdoughColors.Accent,
-                                containerColor = SourdoughColors.Surface,
-                                clockDialSelectedContentColor = Color.White,
-                                clockDialUnselectedContentColor = SourdoughColors.Text,
-                                timeSelectorSelectedContainerColor = SourdoughColors.AccentSoft,
-                                timeSelectorUnselectedContainerColor = SourdoughColors.SurfaceWarm,
-                                timeSelectorSelectedContentColor = SourdoughColors.Accent,
-                                timeSelectorUnselectedContentColor = SourdoughColors.Text
+                                clockDialColor = colors.surfaceWarm,
+                                selectorColor = colors.accent,
+                                containerColor = colors.surface,
+                                clockDialSelectedContentColor = colors.onAccent,
+                                clockDialUnselectedContentColor = colors.text,
+                                timeSelectorSelectedContainerColor = colors.accentSoft,
+                                timeSelectorUnselectedContainerColor = colors.surfaceWarm,
+                                timeSelectorSelectedContentColor = colors.accent,
+                                timeSelectorUnselectedContentColor = colors.text
                             )
                         )
                     }
@@ -336,8 +348,8 @@ private fun FeedReminderDialog(
                 onClick = { onSave(enabled, timePickerState.hour, timePickerState.minute) },
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SourdoughColors.Accent,
-                    contentColor = Color.White
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
                 )
             ) {
                 Text(strings.saveBtn, fontWeight = FontWeight.Bold)
@@ -345,7 +357,7 @@ private fun FeedReminderDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = SourdoughColors.TextMuted)
+                Text(strings.cancelBtn, color = colors.textMuted)
             }
         }
     )
@@ -356,11 +368,12 @@ private fun LanguageSwitch(
     selected: AppLanguage,
     onSelect: (AppLanguage) -> Unit
 ) {
+    val colors = SourdoughTheme.colors
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(SourdoughColors.SurfaceWarm)
-            .border(1.dp, SourdoughColors.Border, RoundedCornerShape(10.dp))
+            .background(colors.surfaceWarm)
+            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -383,9 +396,10 @@ private fun LanguagePill(
     active: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = SourdoughTheme.colors
     Surface(
         shape = RoundedCornerShape(7.dp),
-        color = if (active) SourdoughColors.Surface else Color.Transparent,
+        color = if (active) colors.surface else Color.Transparent,
         shadowElevation = if (active) 1.dp else 0.dp,
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
@@ -399,7 +413,7 @@ private fun LanguagePill(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (active) SourdoughColors.Text else SourdoughColors.TextMuted
+                color = if (active) colors.text else colors.textMuted
             )
         }
     }
@@ -412,27 +426,28 @@ fun SegmentedTabs(
     onTabSelected: (AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SourdoughTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(SourdoughColors.SurfaceWarm)
-            .border(1.dp, SourdoughColors.Border, RoundedCornerShape(14.dp))
+            .background(colors.surfaceWarm)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        TabItem(
-            label = strings.tabTimer,
-            icon = Icons.Rounded.Timer,
-            selected = activeTab == AppTab.TIMER,
-            onClick = { onTabSelected(AppTab.TIMER) },
-            modifier = Modifier.weight(1f)
-        )
         TabItem(
             label = strings.tabRecipe,
             icon = Icons.AutoMirrored.Rounded.MenuBook,
             selected = activeTab == AppTab.RECIPE,
             onClick = { onTabSelected(AppTab.RECIPE) },
+            modifier = Modifier.weight(1f)
+        )
+        TabItem(
+            label = strings.tabTimer,
+            icon = Icons.Rounded.Timer,
+            selected = activeTab == AppTab.TIMER,
+            onClick = { onTabSelected(AppTab.TIMER) },
             modifier = Modifier.weight(1f)
         )
     }
@@ -446,9 +461,10 @@ private fun TabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = SourdoughTheme.colors
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) SourdoughColors.Surface else Color.Transparent,
+        color = if (selected) colors.surface else Color.Transparent,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .height(44.dp)
@@ -465,7 +481,7 @@ private fun TabItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) SourdoughColors.Accent else SourdoughColors.TextMuted,
+                tint = if (selected) colors.accent else colors.textMuted,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -473,7 +489,7 @@ private fun TabItem(
                 text = label,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) SourdoughColors.Text else SourdoughColors.TextMuted,
+                color = if (selected) colors.text else colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
