@@ -82,6 +82,7 @@ fun ActiveAlertBanner(
                 is BakeAlarmTarget.OvenPhaseTarget -> timings.ovenPhaseEndOffsetMs(activeTarget.phase)
                 is BakeAlarmTarget.OvenOvertimeTarget ->
                     timings.totalBakingDurationMs + activeTarget.overtimeMinutes * 60_000L
+                is BakeAlarmTarget.CoolingTarget -> activeTarget.durationMinutes * 60_000L
             }
             val subtitle = activeTarget.alertSubtitle(baseStartTs + targetOffsetMs, lang, strings)
 

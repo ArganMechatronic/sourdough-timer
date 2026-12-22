@@ -35,12 +35,14 @@ data class ScaledTimings(
     val openOvenMinutes: Int,
     val openOvenTempC: Int,
     val upsideDownMinutes: Int,
-    val upsideDownTempC: Int
+    val upsideDownTempC: Int,
+    val coolingMinutes: Int = 60
 ) {
     val bulkDurationMs: Long get() = bulkMinutes * 60_000L
     val firstShapingDurationMs: Long get() = firstShapingMinutes * 60_000L
     val totalBakingMinutes: Int get() = closedOvenMinutes + openOvenMinutes + upsideDownMinutes
     val totalBakingDurationMs: Long get() = totalBakingMinutes * 60_000L
+    val coolingDurationMs: Long get() = coolingMinutes * 60_000L
 
     fun ovenDurationMinutes(phase: OvenPhase): Int = when (phase) {
         OvenPhase.CLOSED -> closedOvenMinutes
@@ -161,6 +163,7 @@ object ScalingCalculator {
 
         val upsideDownMinutes = (10.0 + (loafWeightRatio - 1.0) * 4.0).roundToInt().coerceIn(7, 15)
         val upsideDownTempC = if (loafWeightRatio >= 1.4) 220 else 230
+        val coolingMinutes = (60.0 + (loafWeightRatio - 1.0) * 20.0).roundToInt().coerceIn(45, 90)
 
         return ScaledTimings(
             flourGrams = clampedFlour,
@@ -174,7 +177,8 @@ object ScalingCalculator {
             openOvenMinutes = openOvenMinutes,
             openOvenTempC = openOvenTempC,
             upsideDownMinutes = upsideDownMinutes,
-            upsideDownTempC = upsideDownTempC
+            upsideDownTempC = upsideDownTempC,
+            coolingMinutes = coolingMinutes
         )
     }
 

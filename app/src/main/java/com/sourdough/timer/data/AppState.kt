@@ -172,7 +172,7 @@ data class SourdoughState(
     fun currentStageElapsedMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COLD_PROOF -> fridgeElapsedMs(nowMs)
         BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COMPLETED -> 0L
-        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING -> {
+        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING, BakeStage.COOLING -> {
             val durationMs = currentStageDurationMs()
             when (status) {
                 TimerStatus.IDLE -> 0L
@@ -196,7 +196,7 @@ data class SourdoughState(
         BakeStage.COMPLETED -> accumulatedPrepMs
         BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
         BakeStage.PREPARATION, BakeStage.SECOND_SHAPING -> accumulatedPrepMs
-        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING ->
+        BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING, BakeStage.COOLING ->
             accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
     }
 

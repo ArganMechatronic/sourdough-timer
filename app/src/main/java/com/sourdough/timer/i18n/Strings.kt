@@ -112,6 +112,7 @@ data class AppStrings(
     val stageShape2Short: String,
     val stageFridgeShort: String,
     val stageBakeShort: String,
+    val stageCoolShort: String,
     val stageDoneShort: String,
     // M3: Workflow transitions & stage screens
     val remainingGenericLabel: (String) -> String,
@@ -201,7 +202,21 @@ data class AppStrings(
     val ovenTakeOutBtn: String,
     val alertOvenOvertimeTitle: String,
     val alertOvenOvertimeSub: (Int, String) -> String,
-    val ongoingOvenOvertimeSubtitle: String
+    val ongoingOvenOvertimeSubtitle: String,
+    // Cooling on wire rack stage
+    val coolingTitle: String,
+    val coolingDesc: (Int) -> String,
+    val coolingAirGapTip: String,
+    val statusCoolingRunning: String,
+    val statusCoolingFinished: String,
+    val coolingDoneSub: String,
+    val expectedFinishCoolingLabel: String,
+    val expectedFinishCoolingSub: (Int) -> String,
+    val moveToCoolingBtn: String,
+    val completeBakeBtn: String,
+    val alertCoolingTitle: String,
+    val alertCoolingSub: (Int, String) -> String,
+    val ongoingCoolingSubtitle: (String) -> String
 ) {
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -324,6 +339,7 @@ object Strings {
         stageShape2Short = "Banneton",
         stageFridgeShort = "Frigo",
         stageBakeShort = "Four",
+        stageCoolShort = "Grille",
         stageDoneShort = "Fini",
         remainingGenericLabel = { dur -> "Restant ($dur) :" },
         expectedFinishGenericBulkSub = { dur -> "Fin de fermentation ($dur)" },
@@ -423,7 +439,20 @@ object Strings {
         ovenTakeOutBtn = "Pain sorti du four — Terminer",
         alertOvenOvertimeTitle = "Pain encore au four !",
         alertOvenOvertimeSub = { min, clock -> "Sécurité : +$min min dépassées à $clock — sors le pain !" },
-        ongoingOvenOvertimeSubtitle = "Cuisson terminée — sors le pain du four !"
+        ongoingOvenOvertimeSubtitle = "Cuisson terminée — sors le pain du four !",
+        coolingTitle = "Refroidissement sur grille",
+        coolingDesc = { min -> "Pose le pain sur une grille avec de l'air dessous pendant $min min avant de trancher." },
+        coolingAirGapTip = "L'espace d'air sous la grille laisse la vapeur s'échapper pour garder une croûte bien croustillante.",
+        statusCoolingRunning = "Refroidissement",
+        statusCoolingFinished = "Prêt à trancher",
+        coolingDoneSub = "Le pain a refroidi — tu peux le trancher et déguster !",
+        expectedFinishCoolingLabel = "Prêt à trancher",
+        expectedFinishCoolingSub = { min -> "Refroidissement sur grille ($min min)" },
+        moveToCoolingBtn = "Pain sorti — Refroidir sur grille",
+        completeBakeBtn = "Terminer la panification",
+        alertCoolingTitle = "Pain refroidi — prêt à trancher !",
+        alertCoolingSub = { min, clock -> "Refroidissement ($min min) terminé à $clock" },
+        ongoingCoolingSubtitle = { clock -> "Sur grille • prêt à $clock" }
     )
 
     private val en = AppStrings(
@@ -538,7 +567,8 @@ object Strings {
         stageShape1Short = "Ball",
         stageShape2Short = "Banneton",
         stageFridgeShort = "Fridge",
-        stageBakeShort = "Bake",
+        stageBakeShort = "Oven",
+        stageCoolShort = "Cool",
         stageDoneShort = "Done",
         remainingGenericLabel = { dur -> "Remaining ($dur):" },
         expectedFinishGenericBulkSub = { dur -> "Bulk fermentation target ($dur)" },
@@ -638,7 +668,20 @@ object Strings {
         ovenTakeOutBtn = "Bread is out — Finish Bake",
         alertOvenOvertimeTitle = "Bread still in the oven!",
         alertOvenOvertimeSub = { min, clock -> "Safety check: +$min min overtime at $clock — take it out!" },
-        ongoingOvenOvertimeSubtitle = "Baking finished — take bread out of the oven!"
+        ongoingOvenOvertimeSubtitle = "Baking finished — take bread out of the oven!",
+        coolingTitle = "Cool Down on Wire Rack",
+        coolingDesc = { min -> "Place the loaf on a wire grid with an air gap underneath for $min min before slicing." },
+        coolingAirGapTip = "Keeping an air gap under the bread lets steam escape so the bottom crust stays crisp.",
+        statusCoolingRunning = "Cooling on rack",
+        statusCoolingFinished = "Ready to slice",
+        coolingDoneSub = "Your loaf has cooled — ready to slice and enjoy!",
+        expectedFinishCoolingLabel = "Ready to slice",
+        expectedFinishCoolingSub = { min -> "Wire rack cool down ($min min)" },
+        moveToCoolingBtn = "Bread is out — Cool on rack",
+        completeBakeBtn = "Complete Bake",
+        alertCoolingTitle = "Bread cooled — ready to slice!",
+        alertCoolingSub = { min, clock -> "Cooling ($min min) finished at $clock" },
+        ongoingCoolingSubtitle = { clock -> "Cooling on rack • ready at $clock" }
     )
 
     fun forLang(lang: AppLanguage): AppStrings = when (lang) {

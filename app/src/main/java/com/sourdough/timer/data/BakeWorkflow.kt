@@ -10,6 +10,7 @@ enum class BakeStage(val code: String) {
     SECOND_SHAPING("second_shaping"),
     COLD_PROOF("cold_proof"),
     BAKING("baking"),
+    COOLING("cooling"),
     COMPLETED("completed");
 
     companion object {
@@ -19,6 +20,7 @@ enum class BakeStage(val code: String) {
             "second_shaping" -> SECOND_SHAPING
             "cold_proof" -> COLD_PROOF
             "baking" -> BAKING
+            "cooling" -> COOLING
             "completed" -> COMPLETED
             else -> PREPARATION
         }
@@ -94,11 +96,20 @@ sealed class BakeAlarmTarget(
         isFinalInStage = true
     )
 
+    data class CoolingTarget(
+        val durationMinutes: Int
+    ) : BakeAlarmTarget(
+        id = TARGET_ID_COOLING,
+        requestCode = REQUEST_CODE_BASE + TARGET_ID_COOLING,
+        isFinalInStage = true
+    )
+
     fun offsetLabel(): String = when (this) {
         is BulkStepTarget -> step.offsetLabel
         is FirstShapingTarget -> "+${durationMinutes}m"
         is OvenPhaseTarget -> "${durationMinutes}m • ${tempC}°C"
         is OvenOvertimeTarget -> "+${overtimeMinutes}m"
+        is CoolingTarget -> "+${durationMinutes}m"
     }
 
     fun alertTitle(lang: AppLanguage, strings: AppStrings = Strings.forLang(lang)): String = when (this) {
@@ -114,6 +125,7 @@ sealed class BakeAlarmTarget(
             OvenPhase.UPSIDE_DOWN -> strings.alertOvenUpsideDownTitle
         }
         is OvenOvertimeTarget -> strings.alertOvenOvertimeTitle
+        is CoolingTarget -> strings.alertCoolingTitle
     }
 
     fun alertSubtitle(
@@ -127,6 +139,7 @@ sealed class BakeAlarmTarget(
             is FirstShapingTarget -> strings.alertFirstShapingSub(durationMinutes, clock)
             is OvenPhaseTarget -> strings.alertOvenPhaseSub(durationMinutes, tempC, clock)
             is OvenOvertimeTarget -> strings.alertOvenOvertimeSub(overtimeMinutes, clock)
+            is CoolingTarget -> strings.alertCoolingSub(durationMinutes, clock)
         }
     }
 
@@ -137,6 +150,7 @@ sealed class BakeAlarmTarget(
         const val TARGET_ID_OVEN_OPEN = 22
         const val TARGET_ID_OVEN_UPSIDE_DOWN = 23
         const val TARGET_ID_OVEN_OVERTIME = 24
+        const val TARGET_ID_COOLING = 31
         const val OVEN_OVERTIME_MINUTES = 3
         const val OVEN_OVERTIME_DELAY_MS = OVEN_OVERTIME_MINUTES * 60_000L
 
@@ -145,7 +159,8 @@ sealed class BakeAlarmTarget(
             TARGET_ID_OVEN_CLOSED,
             TARGET_ID_OVEN_OPEN,
             TARGET_ID_OVEN_UPSIDE_DOWN,
-            TARGET_ID_OVEN_OVERTIME
+            TARGET_ID_OVEN_OVERTIME,
+            TARGET_ID_COOLING
         )
 
         fun phaseTargetId(phase: OvenPhase): Int = when (phase) {
@@ -187,6 +202,8 @@ fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? {
             )
         BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME ->
             BakeAlarmTarget.OvenOvertimeTarget()
+        BakeAlarmTarget.TARGET_ID_COOLING ->
+            BakeAlarmTarget.CoolingTarget(timings.coolingMinutes)
         else -> null
     }
 }
@@ -196,6 +213,7 @@ fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boole
     is BakeAlarmTarget.FirstShapingTarget -> state.bakeStage == BakeStage.FIRST_SHAPING
     is BakeAlarmTarget.OvenPhaseTarget -> state.bakeStage == BakeStage.BAKING
     is BakeAlarmTarget.OvenOvertimeTarget -> state.bakeStage == BakeStage.BAKING
+    is BakeAlarmTarget.CoolingTarget -> state.bakeStage == BakeStage.COOLING
 }
 
 fun activeStageDurationMs(state: SourdoughState): Long {
@@ -204,6 +222,7 @@ fun activeStageDurationMs(state: SourdoughState): Long {
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.totalBakingDurationMs
+        BakeStage.COOLING -> timings.coolingDurationMs
         BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> 0L
     }
 }

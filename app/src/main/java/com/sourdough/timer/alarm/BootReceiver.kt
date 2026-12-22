@@ -132,6 +132,28 @@ class BootReceiver : BroadcastReceiver() {
                             updated
                         }
 
+                        BakeStage.COOLING -> {
+                            val stageDurationMs = activeStageDurationMs(current)
+                            val elapsedMs = current.currentStageElapsedMs(nowMs)
+                            val targetId = BakeAlarmTarget.TARGET_ID_COOLING
+                            val updated = if (elapsedMs >= stageDurationMs) {
+                                dataStore.updateState { state ->
+                                    state.copy(
+                                        status = TimerStatus.FINISHED,
+                                        pausedElapsedMs = stageDurationMs,
+                                        triggeredIds = state.triggeredIds + targetId,
+                                        activeAlertId = if (targetId !in state.checkedIds) targetId else state.activeAlertId
+                                    )
+                                }
+                            } else {
+                                current
+                            }
+                            if (updated.status == TimerStatus.RUNNING) {
+                                scheduler.scheduleAlarmsForState(updated, nowMs)
+                            }
+                            updated
+                        }
+
                         BakeStage.PREPARATION,
                         BakeStage.SECOND_SHAPING,
                         BakeStage.COLD_PROOF,

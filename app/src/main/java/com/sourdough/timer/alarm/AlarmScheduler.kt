@@ -81,6 +81,16 @@ class AlarmScheduler(private val context: Context) {
                     }
                 }
             }
+            BakeStage.COOLING -> {
+                val targetId = BakeAlarmTarget.TARGET_ID_COOLING
+                if (targetId !in state.checkedIds && targetId !in state.triggeredIds) {
+                    val triggerAtMs = startTs + timings.coolingDurationMs
+                    if (triggerAtMs > nowMs) {
+                        val pendingIntent = createStepPendingIntent(context, targetId, triggerAtMs)
+                        scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                    }
+                }
+            }
             BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF, BakeStage.COMPLETED -> Unit
         }
     }

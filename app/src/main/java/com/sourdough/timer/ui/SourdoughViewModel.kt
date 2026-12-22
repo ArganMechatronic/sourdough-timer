@@ -245,6 +245,35 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
+            BakeStage.COOLING -> {
+                val stageDurationMs = activeStageDurationMs(current)
+                val elapsed = current.currentStageElapsedMs(now)
+                if (elapsed < stageDurationMs) return
+
+                val targetId = BakeAlarmTarget.TARGET_ID_COOLING
+                if (targetId in current.triggeredIds) return
+
+                val updated = dataStore.updateState { s ->
+                    if (s.status != TimerStatus.RUNNING || s.bakeStage != BakeStage.COOLING) {
+                        return@updateState s
+                    }
+                    val nextAlertId = if (targetId !in s.checkedIds) targetId else s.activeAlertId
+                    s.copy(
+                        status = TimerStatus.FINISHED,
+                        pausedElapsedMs = stageDurationMs,
+                        triggeredIds = s.triggeredIds + targetId,
+                        activeAlertId = nextAlertId
+                    )
+                }
+
+                if (targetId !in current.checkedIds) {
+                    val target = resolveAlarmTarget(targetId, updated) ?: return
+                    val scheduledAt = (updated.startTimestamp ?: now) + stageDurationMs
+                    fireAlarmForTarget(target, scheduledAt, updated)
+                }
+                syncOngoingBakeNotification(updated, now)
+            }
+
             BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF,
@@ -591,9 +620,10 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun finishBake() {
+    fun proceedToCooling() {
         val current = state.value
         if (current.bakeStage != BakeStage.BAKING) return
+        val tr = Strings.forLang(current.lang)
         val now = System.currentTimeMillis()
         alarmScheduler.cancelBakeAlarms()
         AlarmPlaybackService.stop(app)
@@ -604,8 +634,39 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     return@updateState s
                 }
                 val bakeElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
+                // Auto-start cooling timer immediately when bread comes out of the oven onto the grid
                 s.copy(
                     accumulatedPrepMs = s.accumulatedPrepMs + bakeElapsed,
+                    bakeStage = BakeStage.COOLING,
+                    status = TimerStatus.RUNNING,
+                    startTimestamp = now,
+                    pausedElapsedMs = 0L,
+                    checkedIds = emptySet(),
+                    triggeredIds = emptySet(),
+                    activeAlertId = null
+                )
+            }
+            alarmScheduler.scheduleAlarmsForState(updated, now)
+            syncOngoingBakeNotification(updated, now)
+            emitToast(tr.toastStageStarted)
+        }
+    }
+
+    fun finishBake() {
+        val current = state.value
+        if (current.bakeStage != BakeStage.BAKING && current.bakeStage != BakeStage.COOLING) return
+        val now = System.currentTimeMillis()
+        alarmScheduler.cancelBakeAlarms()
+        AlarmPlaybackService.stop(app)
+
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                if (s.bakeStage != BakeStage.BAKING && s.bakeStage != BakeStage.COOLING) {
+                    return@updateState s
+                }
+                val stageElapsed = s.currentStageElapsedMs(now).coerceIn(0L, s.currentStageDurationMs())
+                s.copy(
+                    accumulatedPrepMs = s.accumulatedPrepMs + stageElapsed,
                     bakeStage = BakeStage.COMPLETED,
                     status = TimerStatus.FINISHED,
                     startTimestamp = null,

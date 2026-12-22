@@ -70,7 +70,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             if (state.bakeStage !in setOf(
                                     BakeStage.BULK_FERMENTATION,
                                     BakeStage.FIRST_SHAPING,
-                                    BakeStage.BAKING
+                                    BakeStage.BAKING,
+                                    BakeStage.COOLING
                                 )
                             ) {
                                 return@updateState state

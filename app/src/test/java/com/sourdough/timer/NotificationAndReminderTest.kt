@@ -197,6 +197,20 @@ class NotificationAndReminderTest {
         assertEquals(50 * 60_000L, bakingOpen.totalMs)
         assertTrue(bakingOpen.subtitle.contains("240°C"))
 
+        val cooling = buildOngoingBakeSummary(
+            SourdoughState(
+                lang = AppLanguage.EN,
+                bakeStage = BakeStage.COOLING,
+                status = TimerStatus.RUNNING,
+                startTimestamp = base
+            ),
+            base + 15 * 60_000L
+        )
+        assertTrue(cooling.isActive)
+        assertTrue(cooling.isRunning)
+        assertEquals(60 * 60_000L, cooling.totalMs)
+        assertTrue(cooling.subtitle.contains("Cooling on rack"))
+
         val completed = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,

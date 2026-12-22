@@ -291,6 +291,17 @@ class ScalingAndWorkflowTest {
 
         // Continuous total baking duration at 600g/1 loaf: 22m + 22m + 11m = 55m
         assertEquals(55 * 60_000L, activeStageDurationMs(bakingClosedState))
+
+        val coolingState = state600.copy(bakeStage = BakeStage.COOLING)
+        val coolingTarget = resolveAlarmTarget(31, coolingState) as? BakeAlarmTarget.CoolingTarget
+        assertNotNull(coolingTarget)
+        assertEquals(9031, coolingTarget!!.requestCode)
+        assertEquals(64, coolingTarget.durationMinutes)
+        assertTrue(coolingTarget.isFinalInStage)
+        assertTrue(isTargetValidForState(coolingTarget, coolingState))
+        assertFalse(isTargetValidForState(coolingTarget, bakingClosedState))
+        assertEquals(64 * 60_000L, activeStageDurationMs(coolingState))
+
         assertEquals(0L, activeStageDurationMs(state600.copy(bakeStage = BakeStage.COLD_PROOF)))
         assertNull(resolveAlarmTarget(99, state600))
     }

@@ -229,6 +229,42 @@ fun buildOngoingBakeSummary(state: SourdoughState, nowMs: Long): OngoingBakeSumm
                 startTimestampMs = baseStartTs
             )
         }
+
+        BakeStage.COOLING -> {
+            val totalMs = state.currentStageDurationMs()
+            if (state.status == TimerStatus.IDLE || state.status == TimerStatus.FINISHED) {
+                return OngoingBakeSummary(
+                    isActive = false,
+                    isRunning = false,
+                    title = "",
+                    subtitle = "",
+                    elapsedMs = 0L,
+                    totalMs = totalMs,
+                    usesChronometer = false,
+                    lang = state.lang,
+                    startTimestampMs = 0L
+                )
+            }
+            val isRunning = state.status == TimerStatus.RUNNING
+            val elapsed = state.currentStageElapsedMs(nowMs)
+            val baseStartTs = state.effectiveStartTimestamp(nowMs)
+            val subtitle = if (!isRunning) {
+                tr.ongoingPausedSubtitle
+            } else {
+                tr.ongoingCoolingSubtitle(TimeFormatting.formatClock(baseStartTs + totalMs))
+            }
+            return OngoingBakeSummary(
+                isActive = true,
+                isRunning = isRunning,
+                title = tr.ongoingTitle,
+                subtitle = subtitle,
+                elapsedMs = elapsed,
+                totalMs = totalMs,
+                usesChronometer = false,
+                lang = state.lang,
+                startTimestampMs = baseStartTs
+            )
+        }
     }
 }
 
