@@ -104,21 +104,13 @@ fun AppHeader(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
-        Box(
+        Image(
+            painter = painterResource(id = R.drawable.ic_brand_emblem),
+            contentDescription = strings.appTitle,
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.accentSoft)
-                .border(1.dp, colors.accentBorder, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_brand_emblem),
-                contentDescription = strings.appTitle,
-                modifier = Modifier.size(32.dp)
-            )
-        }
+                .size(38.dp)
+        )
 
         Surface(
             shape = RoundedCornerShape(12.dp),

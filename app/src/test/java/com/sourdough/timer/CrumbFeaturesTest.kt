@@ -41,8 +41,11 @@ class CrumbFeaturesTest {
         }
         assertEquals("Crumb", appNameValue)
 
-        // 2. ic_brand_emblem.xml curved #FAF6F0 slashes within reduced bounding box (48x48 viewport)
-        val emblemSlashes = extractWhiteSlashPaths(File(mainDir, "res/drawable/ic_brand_emblem.xml"))
+        // 2. ic_brand_emblem.xml is a standalone boule (no hearth arch) with curved #FAF6F0 slashes
+        val emblemFile = File(mainDir, "res/drawable/ic_brand_emblem.xml")
+        val emblemXml = emblemFile.readText()
+        assertFalse("Brand emblem should not contain hearth arch/oven frame", emblemXml.contains("Hearth arch"))
+        val emblemSlashes = extractWhiteSlashPaths(emblemFile)
         assertEquals(2, emblemSlashes.size)
         for (slash in emblemSlashes) {
             assertTrue("Expected curved Bezier arc in emblem slash: $slash", slash.contains("C"))
@@ -50,10 +53,10 @@ class CrumbFeaturesTest {
             assertTrue(coords.isNotEmpty())
             val xs = coords.map { it.first }
             val ys = coords.map { it.second }
-            assertTrue("Emblem slash x=${xs.min()}..${xs.max()} outside [17.4, 29.1]", xs.min() >= 17.4 && xs.max() <= 29.1)
-            assertTrue("Emblem slash y=${ys.min()}..${ys.max()} outside [23.6, 30.9]", ys.min() >= 23.6 && ys.max() <= 30.9)
-            // Boule dome height is 18.5 (y=20..38.5); reduced slash height must stay <= 40%
-            assertTrue("Emblem slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 7.5)
+            assertTrue("Emblem slash x=${xs.min()}..${xs.max()} outside [13.0, 31.2]", xs.min() >= 13.0 && xs.max() <= 31.2)
+            assertTrue("Emblem slash y=${ys.min()}..${ys.max()} outside [12.2, 23.8]", ys.min() >= 12.2 && ys.max() <= 23.8)
+            // Boule dome height is 36.4 (y=5.8..42.2); compact slash height stays <= 35%
+            assertTrue("Emblem slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 12.5)
         }
 
         // 3. ic_launcher_foreground.xml curved #FAF6F0 slashes within reduced bounding box (108x108 viewport)
@@ -65,19 +68,20 @@ class CrumbFeaturesTest {
             assertTrue(coords.isNotEmpty())
             val xs = coords.map { it.first }
             val ys = coords.map { it.second }
-            assertTrue("Launcher slash x=${xs.min()}..${xs.max()} outside [38.9, 63.7]", xs.min() >= 38.9 && xs.max() <= 63.7)
-            assertTrue("Launcher slash y=${ys.min()}..${ys.max()} outside [37.7, 53.1]", ys.min() >= 37.7 && ys.max() <= 53.1)
+            assertTrue("Launcher slash x=${xs.min()}..${xs.max()} outside [38.8, 63.8]", xs.min() >= 38.8 && xs.max() <= 63.8)
+            assertTrue("Launcher slash y=${ys.min()}..${ys.max()} outside [37.5, 53.3]", ys.min() >= 37.5 && ys.max() <= 53.3)
             // Boule dome height is 52 (y=28..80); reduced slash height must stay <= 35%
             assertTrue("Launcher slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 18.0)
         }
 
-        // 4. AppHeader centers emblem without appTitle or appSubtitle text
+        // 4. AppHeader centers standalone emblem directly without title, subtitle, or square frame
         val headerSrc = File(mainDir, "java/com/sourdough/timer/ui/components/HeaderAndTabs.kt").readText()
         val appHeaderBody = headerSrc.substringAfter("fun AppHeader(").substringBefore("if (showSettingsDialog)")
         assertTrue(appHeaderBody.contains("Alignment.Center"))
         assertTrue(appHeaderBody.contains("Alignment.CenterEnd"))
         assertTrue(appHeaderBody.contains("ic_brand_emblem"))
         assertFalse(appHeaderBody.contains("appSubtitle"))
+        assertFalse(appHeaderBody.contains("accentSoft"))
         assertFalse(appHeaderBody.contains("Text("))
     }
 
