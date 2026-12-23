@@ -145,6 +145,38 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         if (bake.status != TimerStatus.RUNNING) return
 
         when (bake.bakeStage) {
+            BakeStage.PREPARATION -> {
+                val stageDurationMs = BakeAlarmTarget.AUTOLYSE_DURATION_MS
+                val elapsed = bake.currentStageElapsedMs(now)
+                if (elapsed < stageDurationMs) return
+
+                val targetId = BakeAlarmTarget.TARGET_ID_AUTOLYSE
+                if (targetId in bake.triggeredIds) return
+
+                val updated = dataStore.updateState { s ->
+                    s.updateBake(bake.id) { b ->
+                        if (b.status != TimerStatus.RUNNING || b.bakeStage != BakeStage.PREPARATION) {
+                            return@updateBake b
+                        }
+                        val nextAlertId = if (targetId !in b.checkedIds) targetId else b.activeAlertId
+                        b.copy(
+                            status = TimerStatus.FINISHED,
+                            pausedElapsedMs = stageDurationMs,
+                            triggeredIds = b.triggeredIds + targetId,
+                            activeAlertId = nextAlertId
+                        )
+                    }
+                }
+
+                val updatedBake = updated.findBake(bake.id) ?: return
+                if (targetId !in bake.checkedIds) {
+                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
+                    fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
+                }
+                syncOngoingBakeNotification(updated, now)
+            }
+
             BakeStage.BULK_FERMENTATION -> {
                 val steps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 val stageDurationMs = ScalingCalculator.scaledBulkDurationMs(
@@ -314,7 +346,6 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
-            BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF -> Unit
         }
@@ -611,12 +642,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val activeBake = state.value.activeBake
         if (activeBake.bakeStage != BakeStage.PREPARATION) return
         val now = System.currentTimeMillis()
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
 
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
                 s.updateBake(activeBake.id) { b ->
                     if (b.bakeStage != BakeStage.PREPARATION) return@updateBake b
+                    val autolyseElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
                     b.copy(
+                        accumulatedPrepMs = b.accumulatedPrepMs + autolyseElapsed,
                         bakeStage = BakeStage.BULK_FERMENTATION,
                         status = TimerStatus.IDLE,
                         startTimestamp = null,
@@ -629,6 +664,29 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
             syncOngoingBakeNotification(updated, now)
             launch { syncBakeInternal(activeBake.id, showToast = false) }
+        }
+    }
+
+    fun resetAutolyseTimer() {
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.PREPARATION) return
+        alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
+        viewModelScope.launch {
+            val updated = dataStore.updateState { s ->
+                s.updateBake(activeBake.id) { b ->
+                    if (b.bakeStage != BakeStage.PREPARATION) return@updateBake b
+                    b.copy(
+                        status = TimerStatus.IDLE,
+                        startTimestamp = null,
+                        pausedElapsedMs = 0L,
+                        checkedIds = emptySet(),
+                        triggeredIds = emptySet(),
+                        activeAlertId = null
+                    )
+                }
+            }
+            syncOngoingBakeNotification(updated)
         }
     }
 

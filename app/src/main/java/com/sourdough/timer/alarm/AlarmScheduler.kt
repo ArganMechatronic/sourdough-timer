@@ -48,6 +48,16 @@ class AlarmScheduler(private val context: Context) {
 
         val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
         when (bake.bakeStage) {
+            BakeStage.PREPARATION -> {
+                val targetId = BakeAlarmTarget.TARGET_ID_AUTOLYSE
+                if (targetId !in bake.checkedIds && targetId !in bake.triggeredIds) {
+                    val triggerAtMs = startTs + BakeAlarmTarget.AUTOLYSE_DURATION_MS
+                    if (triggerAtMs > nowMs) {
+                        val pendingIntent = createStepPendingIntent(context, bake.id, bake.slot, targetId, triggerAtMs)
+                        scheduleWakeupAlarm(triggerAtMs, pendingIntent)
+                    }
+                }
+            }
             BakeStage.BULK_FERMENTATION -> {
                 val steps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 for (step in steps) {
@@ -103,7 +113,7 @@ class AlarmScheduler(private val context: Context) {
                     }
                 }
             }
-            BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> Unit
+            BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> Unit
         }
     }
 

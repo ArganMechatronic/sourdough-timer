@@ -60,6 +60,22 @@ class BootReceiver : BroadcastReceiver() {
             return bake
         }
         return when (bake.bakeStage) {
+            BakeStage.PREPARATION -> {
+                val stageDurationMs = BakeAlarmTarget.AUTOLYSE_DURATION_MS
+                val elapsedMs = bake.currentStageElapsedMs(nowMs)
+                val targetId = BakeAlarmTarget.TARGET_ID_AUTOLYSE
+                if (elapsedMs >= stageDurationMs) {
+                    bake.copy(
+                        status = TimerStatus.FINISHED,
+                        pausedElapsedMs = stageDurationMs,
+                        triggeredIds = bake.triggeredIds + targetId,
+                        activeAlertId = if (targetId !in bake.checkedIds) targetId else bake.activeAlertId
+                    )
+                } else {
+                    bake
+                }
+            }
+
             BakeStage.BULK_FERMENTATION -> {
                 val bulkSteps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
                 val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(bake.flourGrams, bake.loafCount)
@@ -142,7 +158,6 @@ class BootReceiver : BroadcastReceiver() {
                 }
             }
 
-            BakeStage.PREPARATION,
             BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF -> bake
         }

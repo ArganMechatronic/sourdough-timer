@@ -80,6 +80,7 @@ fun ActiveAlertBanner(
             val title = if (!bakeName.isNullOrBlank()) "$bakeName • $rawTitle" else rawTitle
             val targetOffsetMs = when (activeTarget) {
                 is BakeAlarmTarget.BulkStepTarget -> activeTarget.step.offsetMs
+                is BakeAlarmTarget.AutolyseTarget -> activeTarget.durationMinutes * 60_000L
                 is BakeAlarmTarget.FirstShapingTarget -> activeTarget.durationMinutes * 60_000L
                 is BakeAlarmTarget.OvenPhaseTarget -> timings.ovenPhaseEndOffsetMs(activeTarget.phase)
                 is BakeAlarmTarget.OvenOvertimeTarget ->

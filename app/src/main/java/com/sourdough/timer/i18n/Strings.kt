@@ -48,7 +48,14 @@ data class CrumbExtraStrings(
     val scoringWheatTitle: String,
     val scoringWheatTip: String,
     val scoringSpiralTitle: String,
-    val scoringSpiralTip: String
+    val scoringSpiralTip: String,
+    // Optional 20m autolyse timer in Prep
+    val autolyseTitle: String,
+    val autolyseOptionalTag: String,
+    val autolyseDoneLabel: String,
+    val alertAutolyseTitle: String,
+    val alertAutolyseSub: (Int, String) -> String,
+    val ongoingAutolyseSubtitle: (String) -> String
 )
 
 data class AppStrings(
@@ -322,6 +329,12 @@ data class AppStrings(
     val scoringWheatTip: String get() = extras.scoringWheatTip
     val scoringSpiralTitle: String get() = extras.scoringSpiralTitle
     val scoringSpiralTip: String get() = extras.scoringSpiralTip
+    val autolyseTitle: String get() = extras.autolyseTitle
+    val autolyseOptionalTag: String get() = extras.autolyseOptionalTag
+    val autolyseDoneLabel: String get() = extras.autolyseDoneLabel
+    val alertAutolyseTitle: String get() = extras.alertAutolyseTitle
+    val alertAutolyseSub: (Int, String) -> String get() = extras.alertAutolyseSub
+    val ongoingAutolyseSubtitle: (String) -> String get() = extras.ongoingAutolyseSubtitle
 
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -610,7 +623,13 @@ object Strings {
             scoringWheatTitle = "Épi",
             scoringWheatTip = "1 grande coupe d'expansion + fines incisions en feuilles sur le côté.",
             scoringSpiralTitle = "Courbe en S",
-            scoringSpiralTip = "1 grande entaille fluide en S pour une double ouverture élégante."
+            scoringSpiralTip = "1 grande entaille fluide en S pour une double ouverture élégante.",
+            autolyseTitle = "Autolyse",
+            autolyseOptionalTag = "Optionnel",
+            autolyseDoneLabel = "Prêt pour le levain",
+            alertAutolyseTitle = "Autolyse terminée !",
+            alertAutolyseSub = { min, clock -> "Autolyse — $min min terminée à $clock" },
+            ongoingAutolyseSubtitle = { clock -> "Autolyse • fin à $clock" }
         )
     )
 
@@ -893,7 +912,13 @@ object Strings {
             scoringWheatTitle = "Wheat Stalk",
             scoringWheatTip = "1 deep expansion slash paired with shallow angled leaf nicks.",
             scoringSpiralTitle = "S-Curve",
-            scoringSpiralTip = "1 sweeping S-shaped slash across the top for a dramatic twin bloom."
+            scoringSpiralTip = "1 sweeping S-shaped slash across the top for a dramatic twin bloom.",
+            autolyseTitle = "Autolyse",
+            autolyseOptionalTag = "Optional",
+            autolyseDoneLabel = "Ready for starter",
+            alertAutolyseTitle = "Autolyse complete!",
+            alertAutolyseSub = { min, clock -> "Autolyse — $min min finished at $clock" },
+            ongoingAutolyseSubtitle = { clock -> "Autolyse • finishes at $clock" }
         )
     )
 

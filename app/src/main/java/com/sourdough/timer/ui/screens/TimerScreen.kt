@@ -95,6 +95,7 @@ import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
+import com.sourdough.timer.ui.components.CrumbStageMascot
 import com.sourdough.timer.ui.theme.SourdoughTheme
 
 @Composable
@@ -111,6 +112,7 @@ fun TimerScreen(
     onToggleIngredient: (String) -> Unit,
     onProceedToBulk: () -> Unit,
     onStartPause: () -> Unit,
+    onResetAutolyse: () -> Unit,
     onResetClick: () -> Unit,
     onToggleStep: (Int) -> Unit,
     onProceedToFirstShaping: () -> Unit,
@@ -185,11 +187,14 @@ fun TimerScreen(
         if (viewedStage == BakeStage.PREPARATION) {
             RecipeScreen(
                 state = state,
+                nowMs = nowMs,
                 strings = strings,
                 onFlourGramsSelected = onFlourGramsSelected,
                 onAdjustFlourGrams = onAdjustFlourGrams,
                 onLoafCountSelected = onLoafCountSelected,
                 onToggleIngredient = onToggleIngredient,
+                onStartPauseAutolyse = onStartPause,
+                onResetAutolyse = onResetAutolyse,
                 onProceedToBulk = onProceedToBulk
             )
         } else if (viewedStage != state.bakeStage) {
@@ -316,6 +321,13 @@ fun TimerScreen(
                 }
             }
         }
+
+        // Animated Crumb bread mascot reacting to the viewed/active stage
+        CrumbStageMascot(
+            stage = viewedStage,
+            status = if (viewedStage == state.bakeStage) state.status else TimerStatus.IDLE,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
@@ -441,7 +453,7 @@ private fun BakeSwitcherBar(
         if (bakes.size < BakeSession.MAX_CONCURRENT_BAKES) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = colors.surfaceWarm,
+                color = colors.background,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
@@ -513,7 +525,16 @@ private fun bakeChipLiveStatus(
                 label
             }
         }
-        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING -> label
+        BakeStage.PREPARATION -> {
+            if (bake.status == TimerStatus.RUNNING) {
+                val dur = bake.currentStageDurationMs()
+                val rem = (dur - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
+                "${strings.autolyseTitle} ${TimeFormatting.formatMMSS(rem)}"
+            } else {
+                label
+            }
+        }
+        BakeStage.SECOND_SHAPING -> label
     }
 }
 
@@ -963,115 +984,107 @@ private fun BakeStageStepper(
         scrollState.animateScrollTo(targetPx)
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.background,
-        border = BorderStroke(1.25.dp, colors.border),
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scrollState)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            stages.forEachIndexed { idx, (stage, label) ->
-                val isDone = idx < activeIndex || activeStage == BakeStage.COMPLETED
-                val isActive = idx == activeIndex && activeStage != BakeStage.COMPLETED
-                val isViewed = stage == viewedStage
+        stages.forEachIndexed { idx, (stage, label) ->
+            val isDone = idx < activeIndex || activeStage == BakeStage.COMPLETED
+            val isActive = idx == activeIndex && activeStage != BakeStage.COMPLETED
+            val isViewed = stage == viewedStage
 
-                val dotBg = when {
-                    isDone -> colors.success
-                    isActive -> colors.accent
-                    else -> colors.surfaceWarm
-                }
-                val dotBorder = when {
-                    isDone -> colors.success
-                    isActive -> colors.accent
-                    isViewed -> colors.accentBorder
-                    else -> colors.border
-                }
-                val leftTrackColor = if (idx <= activeIndex) colors.successBorder else colors.border
-                val rightTrackColor = if (idx < activeIndex) colors.successBorder else colors.border
+            val dotBg = when {
+                isDone -> colors.success
+                isActive -> colors.accent
+                else -> colors.background
+            }
+            val dotBorder = when {
+                isDone -> colors.success
+                isActive -> colors.accent
+                isViewed -> colors.accentBorder
+                else -> colors.border
+            }
+            val leftTrackColor = if (idx <= activeIndex) colors.successBorder else colors.border
+            val rightTrackColor = if (idx < activeIndex) colors.successBorder else colors.border
 
-                val containerBg = if (isViewed) colors.accentSoft else Color.Transparent
-                val labelColor = when {
-                    isViewed -> colors.text
-                    isActive -> colors.accent
-                    isDone -> colors.success
-                    else -> colors.textMuted
-                }
+            val containerBg = if (isViewed) colors.accentSoft else Color.Transparent
+            val labelColor = when {
+                isViewed -> colors.text
+                isActive -> colors.accent
+                isDone -> colors.success
+                else -> colors.textMuted
+            }
 
-                Column(
-                    modifier = Modifier
-                        .width(74.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(containerBg)
-                        .clickable { onSelectStage(stage) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+            Column(
+                modifier = Modifier
+                    .width(74.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(containerBg)
+                    .clickable { onSelectStage(stage) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(2.dp)
+                            .background(if (idx == 0) Color.Transparent else leftTrackColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(dotBg)
+                            .border(1.5.dp, dotBorder, CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(2.dp)
-                                .background(if (idx == 0) Color.Transparent else leftTrackColor)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(dotBg)
-                                .border(1.5.dp, dotBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                isDone -> Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = colors.onSuccess,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                isActive -> Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.onAccent)
-                                )
-                                else -> Text(
-                                    text = (idx + 1).toString(),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isViewed) colors.accent else colors.textMuted
-                                )
-                            }
+                        when {
+                            isDone -> Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.onSuccess,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            isActive -> Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.onAccent)
+                            )
+                            else -> Text(
+                                text = (idx + 1).toString(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isViewed) colors.accent else colors.textMuted
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(2.dp)
-                                .background(if (idx == stages.lastIndex) Color.Transparent else rightTrackColor)
-                        )
                     }
-
-                    Text(
-                        text = label,
-                        color = labelColor,
-                        fontSize = 11.sp,
-                        fontWeight = if (isViewed || isActive) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 2.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(2.dp)
+                            .background(if (idx == stages.lastIndex) Color.Transparent else rightTrackColor)
                     )
                 }
+
+                Text(
+                    text = label,
+                    color = labelColor,
+                    fontSize = 11.sp,
+                    fontWeight = if (isViewed || isActive) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
             }
         }
     }
@@ -1310,7 +1323,7 @@ private fun HeroTimerCard(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, colors.border),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surfaceWarm,
+                        containerColor = colors.background,
                         contentColor = colors.text
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -1775,7 +1788,7 @@ private fun FirstShapingCard(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, colors.border),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surfaceWarm,
+                        containerColor = colors.background,
                         contentColor = colors.text
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -2291,7 +2304,7 @@ private fun OvenBakingCard(
                     val bg = when {
                         isDone -> colors.successSoft
                         isCurrent -> colors.accentSoft
-                        else -> colors.surfaceWarm
+                        else -> colors.background
                     }
                     val border = when {
                         isDone -> colors.successBorder
@@ -2488,7 +2501,7 @@ private fun OvenBakingCard(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, colors.border),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colors.surfaceWarm,
+                            containerColor = colors.background,
                             contentColor = colors.text
                         ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -3086,52 +3099,46 @@ private fun CompletedBakeCard(
                 HorizontalDivider(color = colors.border)
             }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.background,
-                border = BorderStroke(1.dp, colors.border),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = strings.completedTotalPrepLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted
-                        )
-                        Text(
-                            text = TimeFormatting.formatHMS(totalPrepMs),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colors.text
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = strings.completedBatchLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted
-                        )
-                        Text(
-                            text = strings.loafSingleWeightReadout(loafCount, singleLoafGrams, totalDoughGrams),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colors.text
-                        )
-                    }
+                    Text(
+                        text = strings.completedTotalPrepLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                    Text(
+                        text = TimeFormatting.formatHMS(totalPrepMs),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.text
+                    )
+                }
+                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.completedBatchLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                    Text(
+                        text = strings.loafSingleWeightReadout(loafCount, singleLoafGrams, totalDoughGrams),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.text
+                    )
                 }
             }
 

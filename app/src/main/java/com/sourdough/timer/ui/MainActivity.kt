@@ -293,6 +293,7 @@ private fun SourdoughAppRoot(
                             onRequestReset = { showResetDialog = true }
                         )
                     },
+                    onResetAutolyse = viewModel::resetAutolyseTimer,
                     onResetClick = {
                         if (state.status == TimerStatus.IDLE &&
                             state.bakeStage == BakeStage.PREPARATION &&

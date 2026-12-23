@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -112,24 +113,18 @@ fun AppHeader(
                 .size(38.dp)
         )
 
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
+        IconButton(
+            onClick = { showSettingsDialog = true },
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { showSettingsDialog = true }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = strings.settingsTitle,
-                    tint = colors.text,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = strings.settingsTitle,
+                tint = colors.textMuted,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 

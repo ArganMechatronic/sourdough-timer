@@ -2,6 +2,7 @@ package com.sourdough.timer.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,7 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,9 +68,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TimeFormatting
+import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.ui.theme.SourdoughTheme
 
@@ -69,11 +81,14 @@ import com.sourdough.timer.ui.theme.SourdoughTheme
 @Composable
 fun RecipeScreen(
     state: SourdoughState,
+    nowMs: Long,
     strings: AppStrings,
     onFlourGramsSelected: (Int) -> Unit,
     onAdjustFlourGrams: (Int) -> Unit,
     onLoafCountSelected: (Int) -> Unit,
     onToggleIngredient: (String) -> Unit,
+    onStartPauseAutolyse: () -> Unit,
+    onResetAutolyse: () -> Unit,
     onProceedToBulk: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -208,7 +223,7 @@ fun RecipeScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, colors.border),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = colors.surfaceWarm,
+                                    containerColor = colors.background,
                                     contentColor = colors.text
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -263,7 +278,7 @@ fun RecipeScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, colors.border),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = colors.surfaceWarm,
+                                    containerColor = colors.background,
                                     contentColor = colors.text
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -274,140 +289,370 @@ fun RecipeScreen(
                         }
                     }
 
-                    // Loaf count stepper & dough weight readout
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.surfaceWarm,
-                        border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier.fillMaxWidth()
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+                    // Inline loaf count stepper & dough weight readout (no nested box)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Text(
+                                text = strings.loafCountLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.text
+                            )
+
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                OutlinedButton(
+                                    onClick = { onLoafCountSelected(state.loafCount - 1) },
+                                    enabled = state.loafCount > ScalingCalculator.MIN_LOAF_COUNT,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = colors.text
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
                                 Text(
-                                    text = strings.loafCountLabel,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = state.loafCount.toString(),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = colors.text
                                 )
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                OutlinedButton(
+                                    onClick = { onLoafCountSelected(state.loafCount + 1) },
+                                    enabled = state.loafCount < ScalingCalculator.MAX_LOAF_COUNT,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = colors.text
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { onLoafCountSelected(state.loafCount - 1) },
-                                        enabled = state.loafCount > ScalingCalculator.MIN_LOAF_COUNT,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, colors.border),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = colors.surface,
-                                            contentColor = colors.text
-                                        ),
-                                        contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Remove,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-
-                                    Text(
-                                        text = state.loafCount.toString(),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = colors.text
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
                                     )
-
-                                    OutlinedButton(
-                                        onClick = { onLoafCountSelected(state.loafCount + 1) },
-                                        enabled = state.loafCount < ScalingCalculator.MAX_LOAF_COUNT,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, colors.border),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = colors.surface,
-                                            contentColor = colors.text
-                                        ),
-                                        contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
                                 }
                             }
+                        }
 
+                        Text(
+                            text = strings.loafSingleWeightReadout(
+                                calculatedIng.loafCount,
+                                calculatedIng.singleLoafDoughWeightGrams,
+                                calculatedIng.totalDoughWeightGrams
+                            ),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.accent
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ingredients.forEachIndexed { idx, ingredient ->
+                        val isChecked = ingredient.id in state.checkedIngredients
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isChecked) colors.successSoft else Color.Transparent)
+                                .clickable { onToggleIngredient(ingredient.id) }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { onToggleIngredient(ingredient.id) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = colors.success,
+                                    uncheckedColor = colors.textMuted,
+                                    checkmarkColor = colors.onSuccess
+                                )
+                            )
                             Text(
-                                text = strings.loafSingleWeightReadout(
-                                    calculatedIng.loafCount,
-                                    calculatedIng.singleLoafDoughWeightGrams,
-                                    calculatedIng.totalDoughWeightGrams
+                                text = ingredient.title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
                                 ),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = colors.accent
+                                color = if (isChecked) colors.textMuted else colors.text,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 4.dp)
+                            )
+                        }
+                        if (idx < ingredients.lastIndex && !isChecked) {
+                            HorizontalDivider(
+                                color = colors.border.copy(alpha = 0.35f),
+                                modifier = Modifier.padding(start = 48.dp)
                             )
                         }
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ingredients.forEach { ingredient ->
-                        val isChecked = ingredient.id in state.checkedIngredients
-                        val bg = if (isChecked) colors.successSoft else colors.background
-                        val border = if (isChecked) colors.successBorder else colors.border
+                // Facultative 20-minute Autolyse countdown timer (before adding starter)
+                if (state.bakeStage == BakeStage.PREPARATION) {
+                    val autolyseDurationMs = BakeAlarmTarget.AUTOLYSE_DURATION_MS
+                    val autolyseElapsedMs = state.currentStageElapsedMs(nowMs)
+                        .coerceIn(0L, autolyseDurationMs)
+                    val autolyseRemainingMs = (autolyseDurationMs - autolyseElapsedMs)
+                        .coerceAtLeast(0L)
+                    val autolyseProgress = (autolyseElapsedMs.toFloat() / autolyseDurationMs.toFloat())
+                        .coerceIn(0f, 1f)
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = bg,
-                            border = BorderStroke(1.dp, border),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onToggleIngredient(ingredient.id) }
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { onToggleIngredient(ingredient.id) },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = colors.success,
-                                        uncheckedColor = colors.textMuted,
-                                        checkmarkColor = colors.onSuccess
-                                    )
+                                Icon(
+                                    imageVector = if (state.status == TimerStatus.FINISHED) {
+                                        Icons.Rounded.Check
+                                    } else {
+                                        Icons.Rounded.Timer
+                                    },
+                                    contentDescription = null,
+                                    tint = when (state.status) {
+                                        TimerStatus.FINISHED -> colors.success
+                                        TimerStatus.RUNNING -> colors.accent
+                                        else -> colors.textMuted
+                                    },
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = ingredient.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                    text = strings.autolyseTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.text
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (state.status == TimerStatus.FINISHED) {
+                                        colors.successSoft
+                                    } else {
+                                        colors.surfaceWarm
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (state.status == TimerStatus.FINISHED) {
+                                            strings.autolyseDoneLabel.uppercase()
+                                        } else {
+                                            strings.autolyseOptionalTag.uppercase()
+                                        },
+                                        color = if (state.status == TimerStatus.FINISHED) {
+                                            colors.success
+                                        } else {
+                                            colors.textMuted
+                                        },
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            when (state.status) {
+                                TimerStatus.IDLE -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = TimeFormatting.formatMMSS(autolyseDurationMs),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = colors.textMuted
+                                        )
+                                        OutlinedButton(
+                                            onClick = onStartPauseAutolyse,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, colors.accentBorder),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = colors.background,
+                                                contentColor = colors.accent
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.btnStart,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                TimerStatus.RUNNING, TimerStatus.PAUSED -> {
+                                    Text(
+                                        text = TimeFormatting.formatMMSS(autolyseRemainingMs),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (state.status == TimerStatus.RUNNING) {
+                                            colors.accent
+                                        } else {
+                                            colors.textMuted
+                                        }
+                                    )
+                                }
+                                TimerStatus.FINISHED -> {
+                                    IconButton(
+                                        onClick = onResetAutolyse,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = strings.btnReset,
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.status == TimerStatus.RUNNING || state.status == TimerStatus.PAUSED) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceWarm)
+                                    .border(1.dp, colors.border, CircleShape)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(autolyseProgress)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(colors.accentLight, colors.accent)
+                                            )
+                                        )
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = onStartPauseAutolyse,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (state.status == TimerStatus.PAUSED) {
+                                            colors.successBorder
+                                        } else {
+                                            colors.accentBorder
+                                        }
                                     ),
-                                    color = if (isChecked) colors.textMuted else colors.text,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = if (state.status == TimerStatus.PAUSED) {
+                                            colors.success
+                                        } else {
+                                            colors.accent
+                                        }
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 4.dp)
-                                )
+                                        .height(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.status == TimerStatus.RUNNING) {
+                                            Icons.Rounded.Pause
+                                        } else {
+                                            Icons.Rounded.PlayArrow
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (state.status == TimerStatus.RUNNING) {
+                                            strings.btnPause
+                                        } else {
+                                            strings.btnResume
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = onResetAutolyse,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = colors.textMuted
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.btnReset,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -570,7 +815,7 @@ private fun ScaleChip(
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, colors.border),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = colors.surfaceWarm,
+                containerColor = colors.background,
                 contentColor = colors.text
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),

@@ -79,6 +79,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             toggledBakeId = targetBake.id
                             state.updateBake(targetBake.id) { bake ->
                                 if (bake.bakeStage !in setOf(
+                                        BakeStage.PREPARATION,
                                         BakeStage.BULK_FERMENTATION,
                                         BakeStage.FIRST_SHAPING,
                                         BakeStage.BAKING,

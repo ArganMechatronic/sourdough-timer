@@ -2,6 +2,7 @@ package com.sourdough.timer
 
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeSessionCodec
 import com.sourdough.timer.data.BakeStage
@@ -11,6 +12,9 @@ import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
+import com.sourdough.timer.data.activeStageDurationMs
+import com.sourdough.timer.data.isTargetValidForBake
+import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,12 +78,14 @@ class CrumbFeaturesTest {
             assertTrue("Launcher slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 18.0)
         }
 
-        // 4. AppHeader centers standalone emblem directly without title, subtitle, or square frame
+        // 4. AppHeader centers standalone emblem directly without title, subtitle, or boxed gear
         val headerSrc = File(mainDir, "java/com/sourdough/timer/ui/components/HeaderAndTabs.kt").readText()
         val appHeaderBody = headerSrc.substringAfter("fun AppHeader(").substringBefore("if (showSettingsDialog)")
         assertTrue(appHeaderBody.contains("Alignment.Center"))
         assertTrue(appHeaderBody.contains("Alignment.CenterEnd"))
         assertTrue(appHeaderBody.contains("ic_brand_emblem"))
+        assertTrue(appHeaderBody.contains("IconButton("))
+        assertFalse(appHeaderBody.contains("Surface("))
         assertFalse(appHeaderBody.contains("appSubtitle"))
         assertFalse(appHeaderBody.contains("accentSoft"))
         assertFalse(appHeaderBody.contains("Text("))
@@ -393,6 +399,71 @@ class CrumbFeaturesTest {
         assertTrue(cooling.isActive)
         assertTrue(cooling.isCountdown)
         assertEquals(42 * 60_000L, cooling.timerDisplayMs)
+    }
+
+    @Test
+    fun autolyseOptionalTimerWorkflowAndOngoingSummary() {
+        val t0 = 1_700_000_000_000L
+        val prepIdle = BakeSession(
+            id = "bake-prep",
+            slot = 0,
+            bakeStage = BakeStage.PREPARATION,
+            status = TimerStatus.IDLE
+        )
+        val prepRunning = prepIdle.copy(
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0 - 7 * 60_000L
+        )
+        val bulkBake = prepIdle.copy(bakeStage = BakeStage.BULK_FERMENTATION)
+
+        assertEquals(20 * 60_000L, activeStageDurationMs(prepIdle))
+        assertFalse(prepIdle.isInProgress())
+        assertTrue(prepRunning.isInProgress())
+
+        val resolved = resolveAlarmTarget(BakeAlarmTarget.TARGET_ID_AUTOLYSE, prepRunning)
+        assertEquals(BakeAlarmTarget.AutolyseTarget(20), resolved)
+        assertTrue(isTargetValidForBake(resolved!!, prepRunning))
+        assertFalse(isTargetValidForBake(resolved, bulkBake))
+
+        val idleSummary = buildOngoingBakeSummary(
+            SourdoughState(lang = AppLanguage.EN, bakes = listOf(prepIdle), activeBakeId = prepIdle.id),
+            t0
+        )
+        assertFalse(idleSummary.isActive)
+
+        val runningSummary = buildOngoingBakeSummary(
+            SourdoughState(lang = AppLanguage.EN, bakes = listOf(prepRunning), activeBakeId = prepRunning.id),
+            t0
+        )
+        assertTrue(runningSummary.isActive)
+        assertTrue(runningSummary.isRunning)
+        assertTrue(runningSummary.isCountdown)
+        assertEquals(13 * 60_000L, runningSummary.timerDisplayMs)
+        assertEquals(20 * 60_000L, runningSummary.totalMs)
+
+        for (lang in listOf(AppLanguage.EN, AppLanguage.FR)) {
+            val tr = Strings.forLang(lang)
+            for (copy in listOf(tr.autolyseTitle, tr.autolyseOptionalTag, tr.autolyseDoneLabel)) {
+                assertFalse("Unexpected '(' in '$copy'", copy.contains("("))
+                assertFalse("Unexpected ')' in '$copy'", copy.contains(")"))
+            }
+        }
+    }
+
+    @Test
+    fun mascotAndMinimalistLayoutWiredInUi() {
+        val mainDir = locateAppMainDir()
+        val timerSrc = File(mainDir, "java/com/sourdough/timer/ui/screens/TimerScreen.kt").readText()
+        assertTrue("TimerScreen should render CrumbStageMascot", timerSrc.contains("CrumbStageMascot("))
+
+        val stepperBody = timerSrc.substringAfter("private fun BakeStageStepper(")
+            .substringBefore("private fun HeroTimerCard(")
+        assertFalse("BakeStageStepper should not be wrapped in an outer Surface box", stepperBody.contains("Surface("))
+
+        val mascotSrc = File(mainDir, "java/com/sourdough/timer/ui/components/CrumbMascot.kt").readText()
+        for (stage in BakeStage.entries) {
+            assertTrue("CrumbMascot should handle ${stage.name}", mascotSrc.contains("BakeStage.${stage.name}"))
+        }
     }
 
     private fun extractWhiteSlashPaths(vectorFile: File): List<String> {

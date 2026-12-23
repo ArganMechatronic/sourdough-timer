@@ -46,21 +46,48 @@ fun buildOngoingBakeSummaryForBake(
 
     when (bake.bakeStage) {
         BakeStage.PREPARATION -> {
+            val totalMs = BakeAlarmTarget.AUTOLYSE_DURATION_MS
+            if (bake.status == TimerStatus.IDLE || bake.status == TimerStatus.FINISHED) {
+                return OngoingBakeSummary(
+                    isActive = false,
+                    isRunning = false,
+                    title = "",
+                    subtitle = "",
+                    elapsedMs = 0L,
+                    totalMs = totalMs,
+                    usesChronometer = false,
+                    lang = lang,
+                    startTimestampMs = 0L,
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.autolyseTitle,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
+                )
+            }
+            val isRunning = bake.status == TimerStatus.RUNNING
+            val elapsed = bake.currentStageElapsedMs(nowMs)
+            val baseStartTs = bake.effectiveStartTimestamp(nowMs)
+            val subtitle = if (!isRunning) {
+                tr.ongoingPausedSubtitle
+            } else {
+                tr.ongoingAutolyseSubtitle(TimeFormatting.formatClock(baseStartTs + totalMs))
+            }
             return OngoingBakeSummary(
-                isActive = false,
-                isRunning = false,
-                title = "",
-                subtitle = "",
-                elapsedMs = 0L,
-                totalMs = 0L,
+                isActive = true,
+                isRunning = isRunning,
+                title = tr.ongoingTitle,
+                subtitle = subtitle,
+                elapsedMs = elapsed,
+                totalMs = totalMs,
                 usesChronometer = false,
                 lang = lang,
-                startTimestampMs = 0L,
+                startTimestampMs = baseStartTs,
                 bakeId = bake.id,
                 bakeName = bakeName,
-                stageName = "",
-                timerDisplayMs = 0L,
-                isCountdown = false
+                stageName = tr.autolyseTitle,
+                timerDisplayMs = (totalMs - elapsed).coerceAtLeast(0L),
+                isCountdown = true
             )
         }
 

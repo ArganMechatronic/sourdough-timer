@@ -70,6 +70,12 @@ sealed class BakeAlarmTarget(
         isFinalInStage = (step.id == FINAL_BULK_STEP_ID)
     )
 
+    data class AutolyseTarget(val durationMinutes: Int = AUTOLYSE_MINUTES) : BakeAlarmTarget(
+        id = TARGET_ID_AUTOLYSE,
+        requestCode = REQUEST_CODE_BASE + TARGET_ID_AUTOLYSE,
+        isFinalInStage = true
+    )
+
     data class FirstShapingTarget(val durationMinutes: Int) : BakeAlarmTarget(
         id = TARGET_ID_FIRST_SHAPING,
         requestCode = REQUEST_CODE_BASE + TARGET_ID_FIRST_SHAPING,
@@ -104,6 +110,7 @@ sealed class BakeAlarmTarget(
 
     fun offsetLabel(): String = when (this) {
         is BulkStepTarget -> step.offsetLabel
+        is AutolyseTarget -> "+${durationMinutes}m"
         is FirstShapingTarget -> "+${durationMinutes}m"
         is OvenPhaseTarget -> "${durationMinutes}m • ${tempC}°C"
         is OvenOvertimeTarget -> "+${overtimeMinutes}m"
@@ -116,6 +123,7 @@ sealed class BakeAlarmTarget(
         } else {
             strings.alertStepTitle(step.name(lang))
         }
+        is AutolyseTarget -> strings.alertAutolyseTitle
         is FirstShapingTarget -> strings.alertFirstShapingTitle
         is OvenPhaseTarget -> when (phase) {
             OvenPhase.CLOSED -> strings.alertOvenClosedTitle
@@ -134,6 +142,7 @@ sealed class BakeAlarmTarget(
         val clock = TimeFormatting.formatClock(scheduledAtMs)
         return when (this) {
             is BulkStepTarget -> strings.alertSub(step.offsetLabel, clock)
+            is AutolyseTarget -> strings.alertAutolyseSub(durationMinutes, clock)
             is FirstShapingTarget -> strings.alertFirstShapingSub(durationMinutes, clock)
             is OvenPhaseTarget -> strings.alertOvenPhaseSub(durationMinutes, tempC, clock)
             is OvenOvertimeTarget -> strings.alertOvenOvertimeSub(overtimeMinutes, clock)
@@ -143,6 +152,9 @@ sealed class BakeAlarmTarget(
 
     companion object {
         const val REQUEST_CODE_BASE = 9000
+        const val TARGET_ID_AUTOLYSE = 10
+        const val AUTOLYSE_MINUTES = 20
+        const val AUTOLYSE_DURATION_MS = AUTOLYSE_MINUTES * 60_000L
         const val TARGET_ID_FIRST_SHAPING = 11
         const val TARGET_ID_OVEN_CLOSED = 21
         const val TARGET_ID_OVEN_OPEN = 22
@@ -153,6 +165,7 @@ sealed class BakeAlarmTarget(
         const val OVEN_OVERTIME_DELAY_MS = OVEN_OVERTIME_MINUTES * 60_000L
 
         val ALL_ALARM_TARGET_IDS: List<Int> = (1..FINAL_BULK_STEP_ID) + listOf(
+            TARGET_ID_AUTOLYSE,
             TARGET_ID_FIRST_SHAPING,
             TARGET_ID_OVEN_CLOSED,
             TARGET_ID_OVEN_OPEN,
@@ -178,6 +191,8 @@ fun resolveAlarmTarget(targetId: Int, bake: BakeSession): BakeAlarmTarget? {
                 ?: return null
             BakeAlarmTarget.BulkStepTarget(step)
         }
+        BakeAlarmTarget.TARGET_ID_AUTOLYSE ->
+            BakeAlarmTarget.AutolyseTarget()
         BakeAlarmTarget.TARGET_ID_FIRST_SHAPING ->
             BakeAlarmTarget.FirstShapingTarget(timings.firstShapingMinutes)
         BakeAlarmTarget.TARGET_ID_OVEN_CLOSED ->
@@ -211,6 +226,7 @@ fun resolveAlarmTarget(targetId: Int, state: SourdoughState): BakeAlarmTarget? =
 
 fun isTargetValidForBake(target: BakeAlarmTarget, bake: BakeSession): Boolean = when (target) {
     is BakeAlarmTarget.BulkStepTarget -> bake.bakeStage == BakeStage.BULK_FERMENTATION
+    is BakeAlarmTarget.AutolyseTarget -> bake.bakeStage == BakeStage.PREPARATION
     is BakeAlarmTarget.FirstShapingTarget -> bake.bakeStage == BakeStage.FIRST_SHAPING
     is BakeAlarmTarget.OvenPhaseTarget -> bake.bakeStage == BakeStage.BAKING
     is BakeAlarmTarget.OvenOvertimeTarget -> bake.bakeStage == BakeStage.BAKING
@@ -223,11 +239,12 @@ fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boole
 fun activeStageDurationMs(bake: BakeSession): Long {
     val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
     return when (bake.bakeStage) {
+        BakeStage.PREPARATION -> BakeAlarmTarget.AUTOLYSE_DURATION_MS
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.totalBakingDurationMs
         BakeStage.COMPLETED -> timings.coolingDurationMs
-        BakeStage.PREPARATION, BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> 0L
+        BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> 0L
     }
 }
 
