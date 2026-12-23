@@ -346,7 +346,7 @@ data class AppStrings(
 object Strings {
     private val fr = AppStrings(
         appTitle = "Crumb",
-        appSubtitle = "",
+        appSubtitle = "Make loaf, not war",
         soundOn = "Son",
         soundOff = "Muet",
         themeSystem = "Auto",
@@ -635,7 +635,7 @@ object Strings {
 
     private val en = AppStrings(
         appTitle = "Crumb",
-        appSubtitle = "",
+        appSubtitle = "Make loaf, not war",
         soundOn = "Sound",
         soundOff = "Muted",
         themeSystem = "Auto",

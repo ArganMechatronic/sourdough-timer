@@ -315,16 +315,33 @@ fun TimerScreen(
             }
         }
 
-        // Animated Crumb bread mascot reacting to the viewed/active stage
-        CrumbStageMascot(
-            stage = viewedStage,
-            status = when {
-                viewedStage == state.bakeStage -> state.status
-                viewedStage == BakeStage.COLD_PROOF -> TimerStatus.RUNNING
-                else -> TimerStatus.IDLE
-            },
-            modifier = Modifier.padding(top = 4.dp)
-        )
+        // Animated Crumb bread mascot + subtle brand slogan at the bottom
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CrumbStageMascot(
+                stage = viewedStage,
+                status = when {
+                    viewedStage == state.bakeStage -> state.status
+                    viewedStage == BakeStage.COLD_PROOF -> TimerStatus.RUNNING
+                    else -> TimerStatus.IDLE
+                }
+            )
+            if (strings.appSubtitle.isNotBlank()) {
+                Text(
+                    text = strings.appSubtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = SourdoughTheme.colors.textMuted.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                )
+            }
+        }
     }
 }
 

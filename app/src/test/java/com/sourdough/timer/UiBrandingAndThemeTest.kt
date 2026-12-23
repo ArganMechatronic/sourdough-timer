@@ -80,8 +80,8 @@ class UiBrandingAndThemeTest {
         assertEquals("Crumb", en.appTitle)
         assertEquals("Crumb", fr.appTitle)
 
-        assertTrue(en.appSubtitle.isEmpty())
-        assertTrue(fr.appSubtitle.isEmpty())
+        assertEquals("Make loaf, not war", en.appSubtitle)
+        assertEquals("Make loaf, not war", fr.appSubtitle)
         assertFalse(en.appSubtitle.contains("5h00"))
         assertFalse(en.appSubtitle.contains("7 folds"))
         assertFalse(fr.appSubtitle.contains("5h00"))
