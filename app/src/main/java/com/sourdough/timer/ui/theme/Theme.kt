@@ -19,59 +19,64 @@ object SourdoughTheme {
         get() = LocalSourdoughColors.current
 }
 
-private val SourdoughLightColorScheme = lightColorScheme(
-    primary = LightSourdoughColors.accent,
-    onPrimary = LightSourdoughColors.onAccent,
-    primaryContainer = LightSourdoughColors.accentSoft,
-    onPrimaryContainer = LightSourdoughColors.text,
-    secondary = LightSourdoughColors.success,
-    onSecondary = LightSourdoughColors.onSuccess,
-    secondaryContainer = LightSourdoughColors.successSoft,
-    onSecondaryContainer = LightSourdoughColors.text,
-    tertiary = LightSourdoughColors.info,
-    onTertiary = LightSourdoughColors.onAccent,
-    tertiaryContainer = LightSourdoughColors.infoSoft,
-    onTertiaryContainer = LightSourdoughColors.infoText,
-    error = LightSourdoughColors.alert,
-    onError = LightSourdoughColors.onAlert,
-    errorContainer = LightSourdoughColors.alertSoft,
-    onErrorContainer = LightSourdoughColors.alert,
-    background = LightSourdoughColors.background,
-    onBackground = LightSourdoughColors.text,
-    surface = LightSourdoughColors.surface,
-    onSurface = LightSourdoughColors.text,
-    surfaceVariant = LightSourdoughColors.surfaceWarm,
-    onSurfaceVariant = LightSourdoughColors.textMuted,
-    outline = LightSourdoughColors.border,
-    outlineVariant = LightSourdoughColors.border
+private fun toLightColorScheme(p: SourdoughColorPalette) = lightColorScheme(
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = p.accentSoft,
+    onPrimaryContainer = p.text,
+    secondary = p.success,
+    onSecondary = p.onSuccess,
+    secondaryContainer = p.successSoft,
+    onSecondaryContainer = p.text,
+    tertiary = p.info,
+    onTertiary = p.onAccent,
+    tertiaryContainer = p.infoSoft,
+    onTertiaryContainer = p.infoText,
+    error = p.alert,
+    onError = p.onAlert,
+    errorContainer = p.alertSoft,
+    onErrorContainer = p.alert,
+    background = p.background,
+    onBackground = p.text,
+    surface = p.surface,
+    onSurface = p.text,
+    surfaceVariant = p.surfaceWarm,
+    onSurfaceVariant = p.textMuted,
+    outline = p.border,
+    outlineVariant = p.border
 )
 
-private val SourdoughDarkColorScheme = darkColorScheme(
-    primary = DarkSourdoughColors.accent,
-    onPrimary = DarkSourdoughColors.onAccent,
-    primaryContainer = DarkSourdoughColors.accentSoft,
-    onPrimaryContainer = DarkSourdoughColors.text,
-    secondary = DarkSourdoughColors.success,
-    onSecondary = DarkSourdoughColors.onSuccess,
-    secondaryContainer = DarkSourdoughColors.successSoft,
-    onSecondaryContainer = DarkSourdoughColors.text,
-    tertiary = DarkSourdoughColors.info,
-    onTertiary = DarkSourdoughColors.onAccent,
-    tertiaryContainer = DarkSourdoughColors.infoSoft,
-    onTertiaryContainer = DarkSourdoughColors.infoText,
-    error = DarkSourdoughColors.alert,
-    onError = DarkSourdoughColors.onAlert,
-    errorContainer = DarkSourdoughColors.alertSoft,
-    onErrorContainer = DarkSourdoughColors.alert,
-    background = DarkSourdoughColors.background,
-    onBackground = DarkSourdoughColors.text,
-    surface = DarkSourdoughColors.surface,
-    onSurface = DarkSourdoughColors.text,
-    surfaceVariant = DarkSourdoughColors.surfaceWarm,
-    onSurfaceVariant = DarkSourdoughColors.textMuted,
-    outline = DarkSourdoughColors.border,
-    outlineVariant = DarkSourdoughColors.border
+private fun toDarkColorScheme(p: SourdoughColorPalette) = darkColorScheme(
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = p.accentSoft,
+    onPrimaryContainer = p.text,
+    secondary = p.success,
+    onSecondary = p.onSuccess,
+    secondaryContainer = p.successSoft,
+    onSecondaryContainer = p.text,
+    tertiary = p.info,
+    onTertiary = p.onAccent,
+    tertiaryContainer = p.infoSoft,
+    onTertiaryContainer = p.infoText,
+    error = p.alert,
+    onError = p.onAlert,
+    errorContainer = p.alertSoft,
+    onErrorContainer = p.alert,
+    background = p.background,
+    onBackground = p.text,
+    surface = p.surface,
+    onSurface = p.text,
+    surfaceVariant = p.surfaceWarm,
+    onSurfaceVariant = p.textMuted,
+    outline = p.border,
+    outlineVariant = p.border
 )
+
+private val SourdoughLightColorScheme = toLightColorScheme(LightSourdoughColors)
+private val SourdoughDarkColorScheme = toDarkColorScheme(DarkSourdoughColors)
+private val ChristmasLightColorScheme = toLightColorScheme(ChristmasLightSourdoughColors)
+private val ChristmasDarkColorScheme = toDarkColorScheme(ChristmasDarkSourdoughColors)
 
 @Composable
 fun isDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
@@ -83,11 +88,22 @@ fun isDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
 @Composable
 fun SourdoughTimerTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    christmasMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isDark = isDarkTheme(themeMode)
-    val palette = if (isDark) DarkSourdoughColors else LightSourdoughColors
-    val colorScheme = if (isDark) SourdoughDarkColorScheme else SourdoughLightColorScheme
+    val palette = when {
+        christmasMode && isDark -> ChristmasDarkSourdoughColors
+        christmasMode -> ChristmasLightSourdoughColors
+        isDark -> DarkSourdoughColors
+        else -> LightSourdoughColors
+    }
+    val colorScheme = when {
+        christmasMode && isDark -> ChristmasDarkColorScheme
+        christmasMode -> ChristmasLightColorScheme
+        isDark -> SourdoughDarkColorScheme
+        else -> SourdoughLightColorScheme
+    }
 
     CompositionLocalProvider(LocalSourdoughColors provides palette) {
         MaterialTheme(

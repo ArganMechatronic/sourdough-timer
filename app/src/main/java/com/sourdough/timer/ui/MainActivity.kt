@@ -90,7 +90,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            SourdoughTimerTheme(themeMode = state.themeMode) {
+            SourdoughTimerTheme(
+                themeMode = state.themeMode,
+                christmasMode = state.christmasMode
+            ) {
                 SourdoughAppRoot(
                     state = state,
                     viewModel = viewModel
@@ -214,6 +217,7 @@ private fun SourdoughAppRoot(
                     strings = strings,
                     lang = state.lang,
                     themeMode = state.themeMode,
+                    christmasMode = state.christmasMode,
                     muted = state.muted,
                     alarmRingtoneTitle = state.alarmRingtoneTitle,
                     feedReminderEnabled = state.feedReminderEnabled,
@@ -223,6 +227,7 @@ private fun SourdoughAppRoot(
                     serverHealthState = serverHealthState,
                     onLanguageSelected = viewModel::setLanguage,
                     onThemeModeSelected = viewModel::setThemeMode,
+                    onToggleChristmasMode = viewModel::setChristmasMode,
                     onToggleMute = viewModel::toggleMute,
                     onPickRingtone = {
                         val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)

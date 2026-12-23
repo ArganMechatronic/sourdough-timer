@@ -93,3 +93,26 @@ val DarkSourdoughColors = SourdoughColorPalette(
     snackbarContainer = Color(0xFF332820),
     snackbarContent = Color(0xFFF5ECE2)
 )
+
+val ChristmasLightSourdoughColors = LightSourdoughColors.copy(
+    accent = Color(0xFFB8322E),
+    accentHover = Color(0xFF962522),
+    accentLight = Color(0xFFD9564E),
+    accentSoft = Color(0xFFFCECEA),
+    accentBorder = Color(0xFFE2A29E),
+    success = Color(0xFF256B45),
+    successSoft = Color(0xFFE7F4EC),
+    successBorder = Color(0xFFADD6BC)
+)
+
+val ChristmasDarkSourdoughColors = DarkSourdoughColors.copy(
+    accent = Color(0xFFE05A50),
+    accentHover = Color(0xFFC4463D),
+    accentLight = Color(0xFFF07C72),
+    accentSoft = Color(0xFF3B1E1D),
+    accentBorder = Color(0xFF7C3835),
+    onAccent = Color.White,
+    success = Color(0xFF48A870),
+    successSoft = Color(0xFF193224),
+    successBorder = Color(0xFF2E5C42)
+)

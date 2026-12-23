@@ -24,6 +24,7 @@ class SourdoughDataStore(private val context: Context) {
         val LANG = stringPreferencesKey("lang")
         val ACTIVE_TAB = stringPreferencesKey("active_tab")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val CHRISTMAS_MODE = booleanPreferencesKey("christmas_mode")
         val SCALE = intPreferencesKey("scale")
         val FLOUR_GRAMS = intPreferencesKey("flour_grams")
         val LOAF_COUNT = intPreferencesKey("loaf_count")
@@ -70,6 +71,7 @@ class SourdoughDataStore(private val context: Context) {
             langCode = prefs[Keys.LANG],
             activeTabCode = prefs[Keys.ACTIVE_TAB],
             themeModeCode = prefs[Keys.THEME_MODE],
+            christmasMode = prefs[Keys.CHRISTMAS_MODE],
             scale = prefs[Keys.SCALE],
             flourGrams = prefs[Keys.FLOUR_GRAMS],
             loafCount = prefs[Keys.LOAF_COUNT],
@@ -106,6 +108,7 @@ class SourdoughDataStore(private val context: Context) {
         prefs[Keys.LANG] = state.lang.code
         prefs[Keys.ACTIVE_TAB] = state.activeTab.code
         prefs[Keys.THEME_MODE] = state.themeMode.code
+        prefs[Keys.CHRISTMAS_MODE] = state.christmasMode
         // Mirror active bake into legacy single-bake keys for clean rollback/readability
         prefs[Keys.SCALE] = if (clampedLoaves >= 2) 2 else 1
         prefs[Keys.FLOUR_GRAMS] = clampedFlour
@@ -157,6 +160,7 @@ class SourdoughDataStore(private val context: Context) {
             langCode: String? = null,
             activeTabCode: String? = null,
             themeModeCode: String? = null,
+            christmasMode: Boolean? = null,
             scale: Int? = null,
             checkedIngredients: Set<String>? = null,
             statusCode: String? = null,
@@ -224,6 +228,7 @@ class SourdoughDataStore(private val context: Context) {
                 lang = AppLanguage.fromCode(langCode),
                 activeTab = AppTab.fromCode(activeTabCode),
                 themeMode = ThemeMode.fromCode(themeModeCode),
+                christmasMode = christmasMode ?: false,
                 muted = muted ?: false,
                 feedReminderEnabled = feedReminderEnabled ?: true,
                 feedReminderHour = (feedReminderHour ?: 9).coerceIn(0, 23),

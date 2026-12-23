@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Standalone artisan sourdough boule (slightly tucked down to make room for Santa hat) -->
+    <path
+        android:fillColor="#B86B27"
+        android:pathData="M23.5,11.8 C12.4,11.8 5.0,19.2 5.0,29.1 C5.0,37.1 10.6,42.0 18.0,43.2 C19.8,43.6 21.7,43.8 23.5,43.8 C25.3,43.8 27.2,43.6 29.0,43.2 C36.4,42.0 42.0,37.1 42.0,29.1 C42.0,19.2 34.6,11.8 23.5,11.8 Z" />
+    <!-- Subtle crust highlight -->
+    <path
+        android:fillColor="#D98E3E"
+        android:pathData="M23.5,14.3 C14.9,14.3 8.7,19.8 8.1,27.2 C13.0,22.9 18.6,21.0 23.5,21.0 C28.4,21.0 34.0,22.9 38.9,27.2 C38.3,19.8 32.1,14.3 23.5,14.3 Z" />
+    <!-- Thicker curved spherical bread scoring slashes (eyes) -->
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M15.4,26.0 C14.6,25.9 14.2,25.1 14.3,24.2 C14.8,21.0 16.6,18.7 19.1,17.9 C19.9,17.8 20.6,18.1 20.8,18.7 C20.9,19.3 20.5,19.8 19.9,20.2 C18.2,21.2 17.0,22.9 16.8,24.8 C16.6,25.7 16.0,26.1 15.4,26.0 Z" />
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M24.0,27.2 C23.1,27.1 22.8,26.3 23.0,25.4 C23.4,22.2 25.4,19.8 27.9,18.9 C28.7,18.7 29.3,19.1 29.4,19.7 C29.5,20.3 29.1,20.9 28.5,21.2 C26.7,22.3 25.6,24.0 25.4,26.1 C25.2,26.9 24.6,27.3 24.0,27.2 Z" />
+
+    <!-- Little Santa hat crimson cap tilted slightly right -->
+    <path
+        android:fillColor="#C83232"
+        android:pathData="M15.8,13.6 C19.2,4.6 31.0,2.8 39.2,8.4 C41.2,9.8 42.3,11.7 42.4,13.6 C39.4,11.6 36.4,11.4 33.4,13.0 C33.0,15.0 32.0,16.4 30.8,17.4 Z" />
+    <!-- Soft red hat highlight -->
+    <path
+        android:fillColor="#DF4A4A"
+        android:pathData="M18.6,12.4 C21.8,6.2 30.2,4.8 36.8,8.3 C32.8,7.4 25.4,8.6 21.8,13.4 Z" />
+    <!-- Fluffy cream fur brim hugging the boule crown -->
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M14.2,12.8 C19.5,10.5 27.2,11.5 33.2,15.5 C34.5,16.4 34.8,18.2 33.7,19.4 C32.8,20.4 31.2,20.5 30.0,19.8 C25.0,16.7 19.0,15.9 14.8,17.3 C13.3,17.8 11.9,16.7 11.9,15.2 C11.9,14.1 12.9,13.3 14.2,12.8 Z" />
+    <!-- Subtle brim underside shadow -->
+    <path
+        android:fillColor="#E5DACB"
+        android:pathData="M14.6,16.7 C19.0,15.4 25.1,16.3 30.2,19.4 C31.2,20.0 32.4,20.0 33.3,19.4 C32.4,20.5 30.9,20.7 29.7,20.0 C24.8,17.0 19.0,16.2 14.9,17.5 C14.1,17.7 13.3,17.5 12.8,17.0 C13.4,17.0 14.0,16.9 14.6,16.7 Z" />
+    <!-- Cute fluffy pom-pom -->
+    <path
+        android:fillColor="#FAF6F0"
+        android:pathData="M42.0,10.2 C43.9,10.2 45.4,11.7 45.4,13.6 C45.4,15.5 43.9,17.0 42.0,17.0 C40.1,17.0 38.6,15.5 38.6,13.6 C38.6,11.7 40.1,10.2 42.0,10.2 Z" />
+</vector>

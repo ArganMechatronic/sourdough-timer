@@ -16,6 +16,10 @@ import com.sourdough.timer.data.activeStageDurationMs
 import com.sourdough.timer.data.isTargetValidForBake
 import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
+import com.sourdough.timer.ui.theme.ChristmasDarkSourdoughColors
+import com.sourdough.timer.ui.theme.ChristmasLightSourdoughColors
+import com.sourdough.timer.ui.theme.DarkSourdoughColors
+import com.sourdough.timer.ui.theme.LightSourdoughColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -471,6 +475,43 @@ class CrumbFeaturesTest {
         for (stage in BakeStage.entries) {
             assertTrue("CrumbMascot should handle ${stage.name}", mascotSrc.contains("BakeStage.${stage.name}"))
         }
+    }
+
+    @Test
+    fun christmasModeIconResourcesStateAndThemeWorkCorrectly() {
+        val mainDir = locateAppMainDir()
+
+        // 1. Brand emblem & launcher foreground Christmas icons have crimson Santa hat + cream trim
+        val emblemXmas = File(mainDir, "res/drawable/ic_brand_emblem_christmas.xml").readText()
+        assertTrue(emblemXmas.contains("#C83232"))
+        assertTrue(emblemXmas.contains("#FAF6F0"))
+
+        val launcherXmas = File(mainDir, "res/drawable/ic_launcher_foreground_christmas.xml").readText()
+        assertTrue(launcherXmas.contains("#C83232"))
+        assertTrue(launcherXmas.contains("#FAF6F0"))
+
+        // 2. AndroidManifest exposes both default and Christmas launcher aliases
+        val manifest = File(mainDir, "AndroidManifest.xml").readText()
+        assertTrue(manifest.contains(".MainActivityDefault"))
+        assertTrue(manifest.contains(".MainActivityChristmas"))
+        assertTrue(manifest.contains("@mipmap/ic_launcher_christmas"))
+
+        // 3. AppHeader swaps to Christmas emblem while remaining box-free and text-free
+        val headerSrc = File(mainDir, "java/com/sourdough/timer/ui/components/HeaderAndTabs.kt").readText()
+        val appHeaderBody = headerSrc.substringAfter("fun AppHeader(").substringBefore("if (showSettingsDialog)")
+        assertTrue(appHeaderBody.contains("ic_brand_emblem_christmas"))
+
+        // 4. DataStore mapping & reset preserve christmasMode
+        val mappedOn = SourdoughDataStore.mapValuesToState(christmasMode = true)
+        assertTrue(mappedOn.christmasMode)
+        assertTrue(mappedOn.afterReset().christmasMode)
+
+        val mappedDefault = SourdoughDataStore.mapValuesToState()
+        assertFalse(mappedDefault.christmasMode)
+
+        // 5. Christmas palettes use distinct festive accents
+        assertNotEquals(LightSourdoughColors.accent, ChristmasLightSourdoughColors.accent)
+        assertNotEquals(DarkSourdoughColors.accent, ChristmasDarkSourdoughColors.accent)
     }
 
     private fun extractWhiteSlashPaths(vectorFile: File): List<String> {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -78,6 +79,7 @@ fun AppHeader(
     strings: AppStrings,
     lang: AppLanguage,
     themeMode: ThemeMode,
+    christmasMode: Boolean,
     muted: Boolean,
     alarmRingtoneTitle: String?,
     feedReminderEnabled: Boolean,
@@ -87,6 +89,7 @@ fun AppHeader(
     serverHealthState: ServerHealthUiState,
     onLanguageSelected: (AppLanguage) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onToggleChristmasMode: (Boolean) -> Unit,
     onToggleMute: () -> Unit,
     onPickRingtone: () -> Unit,
     onUpdateFeedReminder: (Boolean, Int, Int) -> Unit,
@@ -106,11 +109,13 @@ fun AppHeader(
             .padding(vertical = 2.dp)
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_brand_emblem),
+            painter = painterResource(
+                id = if (christmasMode) R.drawable.ic_brand_emblem_christmas else R.drawable.ic_brand_emblem
+            ),
             contentDescription = strings.appTitle,
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(38.dp)
+                .size(if (christmasMode) 42.dp else 38.dp)
         )
 
         IconButton(
@@ -133,6 +138,7 @@ fun AppHeader(
             strings = strings,
             lang = lang,
             themeMode = themeMode,
+            christmasMode = christmasMode,
             muted = muted,
             alarmRingtoneTitle = alarmRingtoneTitle,
             feedReminderEnabled = feedReminderEnabled,
@@ -141,6 +147,7 @@ fun AppHeader(
             serverBaseUrl = serverBaseUrl,
             onLanguageSelected = onLanguageSelected,
             onThemeModeSelected = onThemeModeSelected,
+            onToggleChristmasMode = onToggleChristmasMode,
             onToggleMute = onToggleMute,
             onPickRingtone = onPickRingtone,
             onToggleFeedReminder = { enabled ->
@@ -187,6 +194,7 @@ private fun SettingsDialog(
     strings: AppStrings,
     lang: AppLanguage,
     themeMode: ThemeMode,
+    christmasMode: Boolean,
     muted: Boolean,
     alarmRingtoneTitle: String?,
     feedReminderEnabled: Boolean,
@@ -195,6 +203,7 @@ private fun SettingsDialog(
     serverBaseUrl: String,
     onLanguageSelected: (AppLanguage) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onToggleChristmasMode: (Boolean) -> Unit,
     onToggleMute: () -> Unit,
     onPickRingtone: () -> Unit,
     onToggleFeedReminder: (Boolean) -> Unit,
@@ -257,6 +266,46 @@ private fun SettingsDialog(
                         selected = themeMode,
                         strings = strings,
                         onSelect = onThemeModeSelected
+                    )
+                }
+
+                // Christmas Mode
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AcUnit,
+                            contentDescription = null,
+                            tint = if (christmasMode) Color(0xFFC83232) else colors.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = strings.settingsChristmasModeLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.text
+                            )
+                            Text(
+                                text = strings.settingsChristmasModeSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = christmasMode,
+                        onCheckedChange = onToggleChristmasMode,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.onAccent,
+                            checkedTrackColor = colors.accent
+                        )
                     )
                 }
 

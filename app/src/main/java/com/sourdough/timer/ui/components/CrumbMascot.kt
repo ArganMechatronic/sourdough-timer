@@ -42,6 +42,7 @@ import kotlin.math.sin
 fun CrumbStageMascot(
     stage: BakeStage,
     status: TimerStatus,
+    christmasMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = SourdoughTheme.colors
@@ -116,7 +117,8 @@ fun CrumbStageMascot(
                         center = Offset(cx, baseCy + bobY),
                         diameter = bouleSize,
                         scaleX = sx,
-                        scaleY = sy
+                        scaleY = sy,
+                        santaHat = christmasMode
                     )
                     // Drifting flour specks or gentle hydration droplets during autolyse
                     val particleColor = if (status == TimerStatus.RUNNING) {
@@ -148,7 +150,8 @@ fun CrumbStageMascot(
                         center = Offset(cx, baseCy + liftY),
                         diameter = bouleSize,
                         scaleX = sx,
-                        scaleY = sy
+                        scaleY = sy,
+                        santaHat = christmasMode
                     )
                     val bubbleXs = listOf(-0.56f, -0.18f, 0.24f, 0.58f)
                     bubbleXs.forEachIndexed { idx, xFactor ->
@@ -178,7 +181,8 @@ fun CrumbStageMascot(
                         scaleX = sx,
                         scaleY = sy,
                         rotationDeg = tiltDeg,
-                        blushAlpha = 0.28f
+                        blushAlpha = 0.28f,
+                        santaHat = christmasMode
                     )
                     // Left & right gentle massage pressure waves
                     val pressShift = (1f - pulse) * 3.5.dp.toPx()
@@ -250,7 +254,8 @@ fun CrumbStageMascot(
                             diameter = bouleSize * 0.90f,
                             scaleX = if (inFridge) 0.97f else 1f,
                             scaleY = if (inFridge) 1.02f else 1f,
-                            tintOverlay = if (inFridge) frostColor.copy(alpha = 0.24f) else null
+                            tintOverlay = if (inFridge) frostColor.copy(alpha = 0.24f) else null,
+                            santaHat = christmasMode
                         )
                         // Minimalist woven banneton cradle covering lower half
                         val bw = bouleSize * 1.12f
@@ -329,7 +334,8 @@ fun CrumbStageMascot(
                         scaleX = 1f + heatPulse * 0.03f,
                         scaleY = 1f + heatPulse * 0.03f,
                         tintOverlay = hotCore.copy(alpha = if (isOvertime) 0.26f else 0.14f),
-                        blushAlpha = 0.45f
+                        blushAlpha = 0.45f,
+                        santaHat = christmasMode
                     )
                     // 3 rising wavy heat lines above the loaf
                     val waveXs = listOf(-0.34f, 0f, 0.34f)
@@ -404,7 +410,8 @@ fun CrumbStageMascot(
                     val bobY = if (isCoolingActive) pulse * 1.2.dp.toPx() else pulse * 2.dp.toPx()
                     drawCrumbBoule(
                         center = Offset(cx, gridY - bouleSize * 0.34f + bobY),
-                        diameter = bouleSize * 0.94f
+                        diameter = bouleSize * 0.94f,
+                        santaHat = christmasMode
                     )
 
                     if (isCoolingActive) {
@@ -445,6 +452,22 @@ fun CrumbStageMascot(
                     }
                 }
             }
+            // Gentle festive snowflakes when Christmas mode is active
+            if (christmasMode && stage != BakeStage.COLD_PROOF) {
+                val snowColor = Color(0xFFFAF6F0)
+                val xs = listOf(-0.82f, -0.50f, 0.52f, 0.84f)
+                xs.forEachIndexed { idx, xFactor ->
+                    val p = (flowPhase + idx * 0.27f) % 1f
+                    val py = baseCy - bouleSize * 0.66f + p * bouleSize * 0.98f
+                    val px = cx + bouleSize * xFactor + sin((p + idx * 0.35f) * 2 * PI).toFloat() * 3.5.dp.toPx()
+                    val alpha = sin(p * PI).toFloat().coerceIn(0f, 1f)
+                    drawSnowflake(
+                        center = Offset(px, py),
+                        radius = (2.6f + (idx % 2) * 0.9f).dp.toPx(),
+                        color = snowColor.copy(alpha = 0.60f * alpha)
+                    )
+                }
+            }
         }
     }
 }
@@ -456,7 +479,8 @@ private fun DrawScope.drawCrumbBoule(
     scaleY: Float = 1f,
     rotationDeg: Float = 0f,
     tintOverlay: Color? = null,
-    blushAlpha: Float = 0f
+    blushAlpha: Float = 0f,
+    santaHat: Boolean = false
 ) {
     // Map our 108x108 icon boule (width 60, height 52, centered at 54,54) to `diameter`
     val unit = diameter / 60f
@@ -539,6 +563,59 @@ private fun DrawScope.drawCrumbBoule(
         }
         drawPath(leftEye, color = Color(0xFFFAF6F0))
         drawPath(rightEye, color = Color(0xFFFAF6F0))
+
+        // Festive little Santa hat perched on the boule crown
+        if (santaHat) {
+            val hatCap = Path().apply {
+                val h0 = pt(41.5f, 30.8f)
+                moveTo(h0.x, h0.y)
+                cubicTo(pt(47.0f, 16.0f).x, pt(47.0f, 16.0f).y, pt(66.2f, 13.2f).x, pt(66.2f, 13.2f).y, pt(79.6f, 22.3f).x, pt(79.6f, 22.3f).y)
+                cubicTo(pt(82.8f, 24.5f).x, pt(82.8f, 24.5f).y, pt(84.6f, 27.6f).x, pt(84.6f, 27.6f).y, pt(84.8f, 30.8f).x, pt(84.8f, 30.8f).y)
+                cubicTo(pt(79.8f, 27.6f).x, pt(79.8f, 27.6f).y, pt(75.0f, 27.2f).x, pt(75.0f, 27.2f).y, pt(70.1f, 29.8f).x, pt(70.1f, 29.8f).y)
+                cubicTo(pt(69.4f, 33.1f).x, pt(69.4f, 33.1f).y, pt(67.8f, 35.4f).x, pt(67.8f, 35.4f).y, pt(65.8f, 37.0f).x, pt(65.8f, 37.0f).y)
+                close()
+            }
+            drawPath(hatCap, color = Color(0xFFC83232))
+
+            val hatHighlight = Path().apply {
+                val hl0 = pt(46.0f, 28.9f)
+                moveTo(hl0.x, hl0.y)
+                cubicTo(pt(51.2f, 18.8f).x, pt(51.2f, 18.8f).y, pt(65.0f, 16.5f).x, pt(65.0f, 16.5f).y, pt(75.6f, 22.1f).x, pt(75.6f, 22.1f).y)
+                cubicTo(pt(69.1f, 20.7f).x, pt(69.1f, 20.7f).y, pt(57.1f, 22.7f).x, pt(57.1f, 22.7f).y, pt(51.2f, 30.4f).x, pt(51.2f, 30.4f).y)
+                close()
+            }
+            drawPath(hatHighlight, color = Color(0xFFDF4A4A))
+
+            val furBrim = Path().apply {
+                val b0 = pt(39.0f, 29.6f)
+                moveTo(b0.x, b0.y)
+                cubicTo(pt(47.6f, 25.8f).x, pt(47.6f, 25.8f).y, pt(60.0f, 27.4f).x, pt(60.0f, 27.4f).y, pt(69.8f, 33.9f).x, pt(69.8f, 33.9f).y)
+                cubicTo(pt(71.9f, 35.4f).x, pt(71.9f, 35.4f).y, pt(72.4f, 38.3f).x, pt(72.4f, 38.3f).y, pt(70.6f, 40.2f).x, pt(70.6f, 40.2f).y)
+                cubicTo(pt(69.1f, 41.9f).x, pt(69.1f, 41.9f).y, pt(66.5f, 42.0f).x, pt(66.5f, 42.0f).y, pt(64.6f, 40.9f).x, pt(64.6f, 40.9f).y)
+                cubicTo(pt(56.5f, 35.8f).x, pt(56.5f, 35.8f).y, pt(46.7f, 34.5f).x, pt(46.7f, 34.5f).y, pt(39.9f, 36.8f).x, pt(39.9f, 36.8f).y)
+                cubicTo(pt(37.4f, 37.6f).x, pt(37.4f, 37.6f).y, pt(35.2f, 35.8f).x, pt(35.2f, 35.8f).y, pt(35.2f, 33.4f).x, pt(35.2f, 33.4f).y)
+                cubicTo(pt(35.2f, 31.6f).x, pt(35.2f, 31.6f).y, pt(36.8f, 30.3f).x, pt(36.8f, 30.3f).y, b0.x, b0.y)
+                close()
+            }
+            drawPath(furBrim, color = Color(0xFFFAF6F0))
+            drawPath(
+                furBrim,
+                color = Color(0xFFE5DACB),
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+
+            drawCircle(
+                color = Color(0xFFFAF6F0),
+                radius = 5.5f * unit,
+                center = pt(84.2f, 30.8f)
+            )
+            drawCircle(
+                color = Color(0xFFE5DACB),
+                radius = 5.5f * unit,
+                center = pt(84.2f, 30.8f),
+                style = Stroke(width = 0.7.dp.toPx())
+            )
+        }
     }
 }
 

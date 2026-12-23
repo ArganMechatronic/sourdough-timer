@@ -328,7 +328,8 @@ fun TimerScreen(
                     viewedStage == state.bakeStage -> state.status
                     viewedStage == BakeStage.COLD_PROOF -> TimerStatus.RUNNING
                     else -> TimerStatus.IDLE
-                }
+                },
+                christmasMode = state.christmasMode
             )
             if (strings.appSubtitle.isNotBlank()) {
                 Text(

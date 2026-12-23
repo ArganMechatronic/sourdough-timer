@@ -490,6 +490,13 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setChristmasMode(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateState { it.copy(christmasMode = enabled) }
+            LauncherIconManager.applyChristmasIcon(app, enabled)
+        }
+    }
+
     fun cycleThemeMode() {
         viewModelScope.launch {
             dataStore.updateState { s -> s.copy(themeMode = s.themeMode.next()) }

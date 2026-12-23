@@ -55,7 +55,10 @@ data class CrumbExtraStrings(
     val autolyseDoneLabel: String,
     val alertAutolyseTitle: String,
     val alertAutolyseSub: (Int, String) -> String,
-    val ongoingAutolyseSubtitle: (String) -> String
+    val ongoingAutolyseSubtitle: (String) -> String,
+    // Christmas mode
+    val settingsChristmasModeLabel: String,
+    val settingsChristmasModeSub: String
 )
 
 data class AppStrings(
@@ -335,6 +338,8 @@ data class AppStrings(
     val alertAutolyseTitle: String get() = extras.alertAutolyseTitle
     val alertAutolyseSub: (Int, String) -> String get() = extras.alertAutolyseSub
     val ongoingAutolyseSubtitle: (String) -> String get() = extras.ongoingAutolyseSubtitle
+    val settingsChristmasModeLabel: String get() = extras.settingsChristmasModeLabel
+    val settingsChristmasModeSub: String get() = extras.settingsChristmasModeSub
 
     fun themeLabel(mode: ThemeMode): String = when (mode) {
         ThemeMode.SYSTEM -> themeSystem
@@ -629,7 +634,9 @@ object Strings {
             autolyseDoneLabel = "Prêt pour le levain",
             alertAutolyseTitle = "Autolyse terminée !",
             alertAutolyseSub = { min, clock -> "Autolyse — $min min terminée à $clock" },
-            ongoingAutolyseSubtitle = { clock -> "Autolyse • fin à $clock" }
+            ongoingAutolyseSubtitle = { clock -> "Autolyse • fin à $clock" },
+            settingsChristmasModeLabel = "Mode Noël",
+            settingsChristmasModeSub = "Bonnet de Noël & thème festif"
         )
     )
 
@@ -918,7 +925,9 @@ object Strings {
             autolyseDoneLabel = "Ready for starter",
             alertAutolyseTitle = "Autolyse complete!",
             alertAutolyseSub = { min, clock -> "Autolyse — $min min finished at $clock" },
-            ongoingAutolyseSubtitle = { clock -> "Autolyse • finishes at $clock" }
+            ongoingAutolyseSubtitle = { clock -> "Autolyse • finishes at $clock" },
+            settingsChristmasModeLabel = "Christmas mode",
+            settingsChristmasModeSub = "Santa hat & festive theme"
         )
     )
 
