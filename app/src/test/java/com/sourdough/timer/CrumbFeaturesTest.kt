@@ -461,6 +461,11 @@ class CrumbFeaturesTest {
         val stepperBody = timerSrc.substringAfter("private fun BakeStageStepper(")
             .substringBefore("private fun HeroTimerCard(")
         assertFalse("BakeStageStepper should not be wrapped in an outer Surface box", stepperBody.contains("Surface("))
+        assertFalse("BakeStageStepper items should not draw tinted container boxes", stepperBody.contains("containerBg"))
+
+        val scheduleBody = timerSrc.substringAfter("private fun ScheduleCard(")
+            .substringBefore("private fun MilestoneRow(")
+        assertFalse("ScheduleCard should not be wrapped in an outer Surface box", scheduleBody.contains("Surface("))
 
         val mascotSrc = File(mainDir, "java/com/sourdough/timer/ui/components/CrumbMascot.kt").readText()
         for (stage in BakeStage.entries) {

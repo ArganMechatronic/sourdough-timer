@@ -1014,13 +1014,12 @@ private fun BakeStageStepper(
             val dotBorder = when {
                 isDone -> colors.success
                 isActive -> colors.accent
-                isViewed -> colors.accentBorder
+                isViewed -> colors.accent
                 else -> colors.border
             }
             val leftTrackColor = if (idx <= activeIndex) colors.successBorder else colors.border
             val rightTrackColor = if (idx < activeIndex) colors.successBorder else colors.border
 
-            val containerBg = if (isViewed) colors.accentSoft else Color.Transparent
             val labelColor = when {
                 isViewed -> colors.text
                 isActive -> colors.accent
@@ -1030,11 +1029,10 @@ private fun BakeStageStepper(
 
             Column(
                 modifier = Modifier
-                    .width(74.dp)
+                    .width(66.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(containerBg)
                     .clickable { onSelectStage(stage) }
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -1053,7 +1051,7 @@ private fun BakeStageStepper(
                             .size(24.dp)
                             .clip(CircleShape)
                             .background(dotBg)
-                            .border(1.5.dp, dotBorder, CircleShape),
+                            .border(if (isViewed) 2.dp else 1.5.dp, dotBorder, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         when {
@@ -1094,6 +1092,14 @@ private fun BakeStageStepper(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 2.dp)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .width(16.dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(if (isViewed) colors.accent else Color.Transparent)
                 )
             }
         }
@@ -1467,56 +1473,57 @@ private fun ScheduleCard(
     onToggleStep: (Int) -> Unit
 ) {
     val colors = SourdoughTheme.colors
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.background,
-        border = BorderStroke(1.25.dp, colors.border),
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = strings.scheduleTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text
-                )
-                Text(
-                    text = strings.validatedCount(state.checkedIds.size, steps.size),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = colors.textMuted
-                )
-            }
+            Text(
+                text = strings.scheduleTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text
+            )
+            Text(
+                text = strings.validatedCount(state.checkedIds.size, steps.size),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.textMuted
+            )
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                steps.forEach { step ->
-                    val isChecked = step.id in state.checkedIds
-                    val isReached = state.status != TimerStatus.IDLE && elapsedMs >= step.offsetMs
-                    val isCurrent = state.status != TimerStatus.IDLE && nextStep?.id == step.id
-                    val isDue = isReached && !isChecked
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            steps.forEachIndexed { idx, step ->
+                val isChecked = step.id in state.checkedIds
+                val isReached = state.status != TimerStatus.IDLE && elapsedMs >= step.offsetMs
+                val isCurrent = state.status != TimerStatus.IDLE && nextStep?.id == step.id
+                val isDue = isReached && !isChecked
 
-                    MilestoneRow(
-                        step = step,
-                        state = state,
-                        strings = strings,
-                        elapsedMs = elapsedMs,
-                        baseStartTs = baseStartTs,
-                        isChecked = isChecked,
-                        isDue = isDue,
-                        isCurrent = isCurrent,
-                        onToggle = { onToggleStep(step.id) }
+                MilestoneRow(
+                    step = step,
+                    state = state,
+                    strings = strings,
+                    elapsedMs = elapsedMs,
+                    baseStartTs = baseStartTs,
+                    isChecked = isChecked,
+                    isDue = isDue,
+                    isCurrent = isCurrent,
+                    onToggle = { onToggleStep(step.id) }
+                )
+
+                if (idx < steps.lastIndex && !isChecked && !isDue && !isCurrent) {
+                    HorizontalDivider(
+                        color = colors.border.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(start = 48.dp, end = 8.dp)
                     )
                 }
             }
@@ -1541,13 +1548,7 @@ private fun MilestoneRow(
         isChecked -> colors.successSoft
         isDue -> colors.alertSoft
         isCurrent -> colors.accentSoft
-        else -> colors.background
-    }
-    val borderColor = when {
-        isChecked -> colors.successBorder
-        isDue -> colors.alertBorder
-        isCurrent -> colors.accentBorder
-        else -> colors.border
+        else -> Color.Transparent
     }
 
     val subtitle = when {
@@ -1564,69 +1565,62 @@ private fun MilestoneRow(
         else -> Triple(colors.surfaceWarm, colors.textMuted, strings.badgeUpcoming)
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
             .clickable(onClick = onToggle)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Checkbox(
-                checked = isChecked,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = colors.success,
-                    uncheckedColor = colors.textMuted,
-                    checkmarkColor = colors.onSuccess
-                )
+        Checkbox(
+            checked = isChecked,
+            onCheckedChange = { onToggle() },
+            colors = CheckboxDefaults.colors(
+                checkedColor = colors.success,
+                uncheckedColor = colors.textMuted,
+                checkmarkColor = colors.onSuccess
             )
+        )
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = step.name(state.lang),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = if (isChecked) colors.textMuted else colors.text
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textMuted
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = step.name(state.lang),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
+                ),
+                color = if (isChecked) colors.textMuted else colors.text
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.textMuted
+            )
+        }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = TimeFormatting.formatClock(baseStartTs + step.offsetMs),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.text
+            )
+            Surface(shape = CircleShape, color = badgeBg) {
                 Text(
-                    text = TimeFormatting.formatClock(baseStartTs + step.offsetMs),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = colors.text
+                    text = badgeText.uppercase(),
+                    color = badgeFg,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
-                Surface(shape = CircleShape, color = badgeBg) {
-                    Text(
-                        text = badgeText.uppercase(),
-                        color = badgeFg,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
             }
         }
     }
