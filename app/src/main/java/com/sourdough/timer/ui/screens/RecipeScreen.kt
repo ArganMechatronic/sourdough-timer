@@ -113,7 +113,7 @@ fun RecipeScreen(
     val colors = SourdoughTheme.colors
     val scalingLocked = state.isScalingLocked()
     val flourMix = state.flourMix
-    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
+    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC, flourMix) {
         state.currentTimings()
     }
     val ingredients = remember(state.flourGrams, state.loafCount, flourMix, state.lang) {

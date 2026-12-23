@@ -481,5 +481,35 @@ class FlourMixAndStatsCodecTest {
         assertEquals(25.5, payload.ambientTempC!!, 1e-6)
         val json = BakeJsonCodec.encodeBakeRecord(payload)
         assertTrue(json.contains("\"ambient_temp_c\":25.5"))
+
+        // 7. Flour mix (wholemeal/rye %) + hydration % refine bulk duration around Classic Country baseline
+        assertEquals(1.0, ScalingCalculator.bulkMixFactor(FlourMixConfig.DEFAULT), 1e-6)
+        val tartineBulk = ScalingCalculator.timings(500, 1, 22.0, FlourMixPreset.TARTINE_COUNTRY.toConfig()).bulkMinutes
+        val ryeWheatBulk = ScalingCalculator.timings(500, 1, 22.0, FlourMixPreset.RYE_WHEAT.toConfig()).bulkMinutes
+        val stiffWhite = FlourMixConfig(
+            presetId = "custom",
+            whiteWheatPct = 100,
+            wholemealPct = 0,
+            ryePct = 0,
+            hydrationPct = 62.0
+        )
+        val wetHighRye = FlourMixConfig(
+            presetId = "custom",
+            whiteWheatPct = 30,
+            wholemealPct = 30,
+            ryePct = 40,
+            hydrationPct = 82.0
+        )
+        val stiffWhiteBulk = ScalingCalculator.timings(500, 1, 22.0, stiffWhite).bulkMinutes
+        val wetHighRyeBulk = ScalingCalculator.timings(500, 1, 22.0, wetHighRye).bulkMinutes
+
+        assertTrue("Tartine 90/10 ($tartineBulk m) should ferment slightly slower than Classic (300m)", tartineBulk > 300)
+        assertTrue("Rye & Wheat ($ryeWheatBulk m) should ferment faster than Classic (300m)", ryeWheatBulk < 300)
+        assertTrue("Stiff 100% white ($stiffWhiteBulk m) should be slower than Tartine ($tartineBulk m)", stiffWhiteBulk > tartineBulk)
+        assertTrue("Wet 40% rye ($wetHighRyeBulk m) should be faster than Rye & Wheat ($ryeWheatBulk m)", wetHighRyeBulk < ryeWheatBulk)
+
+        val sessionRye = BakeSession(flourGrams = 500, loafCount = 1, ambientTempC = 22.0, flourMix = wetHighRye)
+        assertEquals(wetHighRyeBulk, sessionRye.currentTimings().bulkMinutes)
+        assertEquals(wetHighRyeBulk, sessionRye.scaledBulkSteps().last().minutes)
     }
 }

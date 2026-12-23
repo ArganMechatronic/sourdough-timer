@@ -90,13 +90,13 @@ data class BakeSession(
     )
 
     fun currentTimings(): ScaledTimings =
-        ScalingCalculator.timings(flourGrams, loafCount, ambientTempC)
+        ScalingCalculator.timings(flourGrams, loafCount, ambientTempC, flourMix)
 
     fun currentIngredients(): ScaledIngredients =
         ScalingCalculator.ingredients(flourGrams, loafCount, flourMix)
 
     fun scaledBulkSteps(): List<FermentationStep> =
-        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount, ambientTempC)
+        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount, ambientTempC, flourMix)
 
     fun currentStageDurationMs(): Long = activeStageDurationMs(this)
 

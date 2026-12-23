@@ -112,8 +112,31 @@ object ScalingCalculator {
     const val Q10_FERMENTATION = 2.3
     const val MIN_BULK_MINUTES = 150
     const val MAX_BULK_MINUTES = 540
+    private const val REF_GRAIN_ACTIVITY = 46.0 * 0.7 + 8.0 * 2.8 // Classic Country (46% wholemeal, 8% rye)
+    private const val REF_HYDRATION_PCT = 72.0
 
     val FLOUR_PRESETS = listOf(500, 600, 1000, 1500)
+
+    /**
+     * Multiplies bulk time by an enzymatic flour-blend & hydration factor anchored at 1.0
+     * for Classic Country (46% white, 46% wholemeal, 8% rye, 72% hydration):
+     * - Higher rye / wholemeal % accelerates fermentation (richer bran minerals & amylase)
+     * - Higher effective hydration (excluding seed-soaker absorption) speeds up yeast mobility
+     */
+    fun bulkMixFactor(flourMix: FlourMixConfig): Double {
+        val mix = flourMix.normalized()
+        if (mix.isClassicCountryRatio() && mix.hydrationPct == REF_HYDRATION_PCT && mix.totalSeedPct == 0) {
+            return 1.0
+        }
+        val grainActivity = mix.wholemealPct * 0.7 + mix.ryePct * 2.8
+        val grainFactor = 1.0 - (grainActivity - REF_GRAIN_ACTIVITY) * 0.0018
+
+        // Pre-soaked seeds absorb ~0.4% water per 1% seeds; adjust to effective dough hydration
+        val effectiveHydration = mix.hydrationPct - mix.totalSeedPct * 0.4
+        val hydrationFactor = 1.0 - (effectiveHydration - REF_HYDRATION_PCT) * 0.0075
+
+        return (grainFactor * hydrationFactor).coerceIn(0.75, 1.25)
+    }
 
     fun clampFlourGrams(flourGrams: Int): Int =
         flourGrams.coerceIn(MIN_FLOUR_GRAMS, MAX_FLOUR_GRAMS)
@@ -309,7 +332,8 @@ object ScalingCalculator {
     fun timings(
         flourGrams: Int,
         loafCount: Int = DEFAULT_LOAF_COUNT,
-        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
     ): ScaledTimings {
         val clampedFlour = clampFlourGrams(flourGrams)
         val clampedLoaves = clampLoafCount(loafCount)
@@ -318,11 +342,12 @@ object ScalingCalculator {
         val loafWeightRatio = (singleLoafFlour / 500.0).coerceIn(0.5, 2.5)
 
         val baseBulkMinutes = (300 + ((loafWeightRatio - 1.0) * 20.0).roundToInt()).coerceIn(270, 360)
-        val bulkMinutes = if (clampedTemp == DEFAULT_AMBIENT_TEMP_C) {
+        val mixFactor = bulkMixFactor(flourMix)
+        val bulkMinutes = if (clampedTemp == DEFAULT_AMBIENT_TEMP_C && mixFactor == 1.0) {
             baseBulkMinutes
         } else {
             val tempFactor = Q10_FERMENTATION.pow((DEFAULT_AMBIENT_TEMP_C - clampedTemp) / 10.0)
-            (baseBulkMinutes * tempFactor).roundToInt().coerceIn(MIN_BULK_MINUTES, MAX_BULK_MINUTES)
+            (baseBulkMinutes * tempFactor * mixFactor).roundToInt().coerceIn(MIN_BULK_MINUTES, MAX_BULK_MINUTES)
         }
         val firstShapingMinutes = (20 + ((loafWeightRatio - 1.0) * 4.0).roundToInt()).coerceIn(15, 30)
 
@@ -357,9 +382,10 @@ object ScalingCalculator {
     fun scaledBulkSteps(
         flourGrams: Int,
         loafCount: Int = DEFAULT_LOAF_COUNT,
-        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
     ): List<FermentationStep> {
-        val bulkMin = timings(flourGrams, loafCount, ambientTempC).bulkMinutes
+        val bulkMin = timings(flourGrams, loafCount, ambientTempC, flourMix).bulkMinutes
         val intervals = (BULK_FOLD_COUNT + 1).toDouble()
         return FERMENTATION_STEPS.map { base ->
             val scaledMin = if (base.id == FINAL_BULK_STEP_ID) {
@@ -377,8 +403,9 @@ object ScalingCalculator {
     fun scaledBulkDurationMs(
         flourGrams: Int,
         loafCount: Int = DEFAULT_LOAF_COUNT,
-        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
-    ): Long = timings(flourGrams, loafCount, ambientTempC).bulkDurationMs
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
+    ): Long = timings(flourGrams, loafCount, ambientTempC, flourMix).bulkDurationMs
 
     fun formatOffsetLabel(minutes: Int): String {
         val h = minutes / 60
@@ -539,7 +566,7 @@ object ScalingCalculator {
         ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
     ): List<RecipeStep> {
         val ing = ingredients(flourGrams, loafCount, flourMix)
-        val tm = timings(flourGrams, loafCount, ambientTempC)
+        val tm = timings(flourGrams, loafCount, ambientTempC, flourMix)
         val bulkLabel = formatDurationCompact(tm.bulkMinutes)
         val foldIntervalMin = (tm.bulkMinutes / (BULK_FOLD_COUNT + 1).toDouble()).roundToInt()
 

@@ -159,13 +159,13 @@ fun TimerScreen(
         viewedStage = activeBake.bakeStage
     }
 
-    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
+    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC, state.flourMix) {
         state.currentTimings()
     }
     val ingredients = remember(state.flourGrams, state.loafCount, state.flourMix) {
         state.currentIngredients()
     }
-    val bulkSteps = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
+    val bulkSteps = remember(state.flourGrams, state.loafCount, state.ambientTempC, state.flourMix) {
         state.scaledBulkSteps()
     }
     val stageDurationMs = state.currentStageDurationMs()

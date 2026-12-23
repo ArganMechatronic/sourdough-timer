@@ -747,7 +747,7 @@ object Strings {
             ambientTempLabel = "Temp. ambiante",
             ambientTempDetectDesc = "Estimer via météo locale ou capteur",
             ambientTempBulkEst = { dur -> "Pointage ~$dur" },
-            ambientTempTip = "Le pointage s'adapte à la température : ~5h00 à 22°C, plus court au chaud, plus long au frais. L'icône de position estime la température de cuisine via la météo locale ou un capteur ambiant.",
+            ambientTempTip = "Le pointage s'adapte à la température, au mélange de farines et à l'hydratation : ~5h00 à 22°C en campagne, plus court au chaud ou riche en seigle.",
             toastTempFromSensor = { temp -> "Capteur ambiant : $temp" },
             toastTempFromWeather = { outdoor, kitchen -> "Extérieur $outdoor • cuisine estimée $kitchen" },
             toastTempUnavailable = "Impossible d'estimer la température. Ajustez manuellement."
@@ -1093,7 +1093,7 @@ object Strings {
             ambientTempLabel = "Room temp",
             ambientTempDetectDesc = "Estimate from local weather or sensor",
             ambientTempBulkEst = { dur -> "Bulk ~$dur" },
-            ambientTempTip = "Bulk fermentation adapts to temperature: ~5h00 at 22°C, faster when warmer and slower when cooler. The location button estimates kitchen temp from local weather or a hardware ambient sensor.",
+            ambientTempTip = "Bulk fermentation adapts to temperature, flour blend, and hydration: ~5h00 at 22°C for Classic Country, faster when warmer or higher in rye and hydration.",
             toastTempFromSensor = { temp -> "Ambient sensor: $temp" },
             toastTempFromWeather = { outdoor, kitchen -> "Outside $outdoor • est. kitchen $kitchen" },
             toastTempUnavailable = "Could not detect temperature. Adjust manually."

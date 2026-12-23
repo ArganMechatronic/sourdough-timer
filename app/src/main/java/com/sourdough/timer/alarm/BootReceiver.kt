@@ -80,12 +80,14 @@ class BootReceiver : BroadcastReceiver() {
                 val bulkSteps = ScalingCalculator.scaledBulkSteps(
                     bake.flourGrams,
                     bake.loafCount,
-                    bake.ambientTempC
+                    bake.ambientTempC,
+                    bake.flourMix
                 )
                 val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(
                     bake.flourGrams,
                     bake.loafCount,
-                    bake.ambientTempC
+                    bake.ambientTempC,
+                    bake.flourMix
                 )
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val passedStepIds = bulkSteps
