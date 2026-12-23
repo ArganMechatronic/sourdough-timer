@@ -181,10 +181,10 @@ sealed class BakeAlarmTarget(
 }
 
 fun resolveAlarmTarget(targetId: Int, bake: BakeSession): BakeAlarmTarget? {
-    val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+    val timings = bake.currentTimings()
     return when (targetId) {
         in 1..FINAL_BULK_STEP_ID -> {
-            val step = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
+            val step = bake.scaledBulkSteps()
                 .firstOrNull { it.id == targetId }
                 ?: return null
             BakeAlarmTarget.BulkStepTarget(step)
@@ -235,7 +235,7 @@ fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boole
     isTargetValidForBake(target, state.activeBake)
 
 fun activeStageDurationMs(bake: BakeSession): Long {
-    val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+    val timings = bake.currentTimings()
     return when (bake.bakeStage) {
         BakeStage.PREPARATION -> BakeAlarmTarget.AUTOLYSE_DURATION_MS
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs

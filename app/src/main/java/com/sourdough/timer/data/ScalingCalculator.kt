@@ -1,6 +1,7 @@
 package com.sourdough.timer.data
 
 import java.util.Locale
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class ScaledSeedItem(
@@ -46,7 +47,8 @@ data class ScaledTimings(
     val openOvenTempC: Int,
     val upsideDownMinutes: Int,
     val upsideDownTempC: Int,
-    val coolingMinutes: Int = 60
+    val coolingMinutes: Int = 60,
+    val ambientTempC: Double = ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
 ) {
     val bulkDurationMs: Long get() = bulkMinutes * 60_000L
     val firstShapingDurationMs: Long get() = firstShapingMinutes * 60_000L
@@ -104,6 +106,13 @@ object ScalingCalculator {
     const val MAX_LOAF_COUNT = 20
     const val DEFAULT_LOAF_COUNT = 1
 
+    const val DEFAULT_AMBIENT_TEMP_C = 22.0
+    const val MIN_AMBIENT_TEMP_C = 14.0
+    const val MAX_AMBIENT_TEMP_C = 32.0
+    const val Q10_FERMENTATION = 2.3
+    const val MIN_BULK_MINUTES = 150
+    const val MAX_BULK_MINUTES = 540
+
     val FLOUR_PRESETS = listOf(500, 600, 1000, 1500)
 
     fun clampFlourGrams(flourGrams: Int): Int =
@@ -111,6 +120,27 @@ object ScalingCalculator {
 
     fun clampLoafCount(loafCount: Int): Int =
         loafCount.coerceIn(MIN_LOAF_COUNT, MAX_LOAF_COUNT)
+
+    fun clampAmbientTempC(tempC: Double): Double {
+        if (!tempC.isFinite()) return DEFAULT_AMBIENT_TEMP_C
+        val roundedHalf = (tempC * 2.0).roundToInt() / 2.0
+        return roundedHalf.coerceIn(MIN_AMBIENT_TEMP_C, MAX_AMBIENT_TEMP_C)
+    }
+
+    /**
+     * Converts a local outdoor air temperature into a realistic indoor kitchen estimate:
+     * heated homes rarely drop below ~18°C in winter, track mild weather closely (18–24°C),
+     * and stay slightly cooler than direct peak outdoor heat (>24°C).
+     */
+    fun estimateKitchenTempFromOutdoor(outdoorTempC: Double): Double {
+        if (!outdoorTempC.isFinite()) return DEFAULT_AMBIENT_TEMP_C
+        val estimated = when {
+            outdoorTempC < 18.0 -> 18.0 + (outdoorTempC.coerceIn(0.0, 18.0) / 18.0) * 2.0
+            outdoorTempC <= 24.0 -> outdoorTempC
+            else -> 24.0 + (outdoorTempC - 24.0) * 0.65
+        }
+        return clampAmbientTempC(estimated.roundToInt().toDouble())
+    }
 
     fun ingredients(flourGrams: Int, loafCount: Int = DEFAULT_LOAF_COUNT): ScaledIngredients =
         ingredients(flourGrams, loafCount, FlourMixConfig.DEFAULT)
@@ -276,13 +306,24 @@ object ScalingCalculator {
 
     private fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
 
-    fun timings(flourGrams: Int, loafCount: Int = DEFAULT_LOAF_COUNT): ScaledTimings {
+    fun timings(
+        flourGrams: Int,
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
+    ): ScaledTimings {
         val clampedFlour = clampFlourGrams(flourGrams)
         val clampedLoaves = clampLoafCount(loafCount)
+        val clampedTemp = clampAmbientTempC(ambientTempC)
         val singleLoafFlour = clampedFlour.toDouble() / clampedLoaves
         val loafWeightRatio = (singleLoafFlour / 500.0).coerceIn(0.5, 2.5)
 
-        val bulkMinutes = (300 + ((loafWeightRatio - 1.0) * 20.0).roundToInt()).coerceIn(270, 360)
+        val baseBulkMinutes = (300 + ((loafWeightRatio - 1.0) * 20.0).roundToInt()).coerceIn(270, 360)
+        val bulkMinutes = if (clampedTemp == DEFAULT_AMBIENT_TEMP_C) {
+            baseBulkMinutes
+        } else {
+            val tempFactor = Q10_FERMENTATION.pow((DEFAULT_AMBIENT_TEMP_C - clampedTemp) / 10.0)
+            (baseBulkMinutes * tempFactor).roundToInt().coerceIn(MIN_BULK_MINUTES, MAX_BULK_MINUTES)
+        }
         val firstShapingMinutes = (20 + ((loafWeightRatio - 1.0) * 4.0).roundToInt()).coerceIn(15, 30)
 
         val closedOvenMinutes = (20.0 + (loafWeightRatio - 1.0) * 8.0).roundToInt().coerceIn(15, 32)
@@ -308,15 +349,17 @@ object ScalingCalculator {
             openOvenTempC = openOvenTempC,
             upsideDownMinutes = upsideDownMinutes,
             upsideDownTempC = upsideDownTempC,
-            coolingMinutes = coolingMinutes
+            coolingMinutes = coolingMinutes,
+            ambientTempC = clampedTemp
         )
     }
 
     fun scaledBulkSteps(
         flourGrams: Int,
-        loafCount: Int = DEFAULT_LOAF_COUNT
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
     ): List<FermentationStep> {
-        val bulkMin = timings(flourGrams, loafCount).bulkMinutes
+        val bulkMin = timings(flourGrams, loafCount, ambientTempC).bulkMinutes
         val intervals = (BULK_FOLD_COUNT + 1).toDouble()
         return FERMENTATION_STEPS.map { base ->
             val scaledMin = if (base.id == FINAL_BULK_STEP_ID) {
@@ -333,8 +376,9 @@ object ScalingCalculator {
 
     fun scaledBulkDurationMs(
         flourGrams: Int,
-        loafCount: Int = DEFAULT_LOAF_COUNT
-    ): Long = timings(flourGrams, loafCount).bulkDurationMs
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
+    ): Long = timings(flourGrams, loafCount, ambientTempC).bulkDurationMs
 
     fun formatOffsetLabel(minutes: Int): String {
         val h = minutes / 60
@@ -491,10 +535,11 @@ object ScalingCalculator {
         flourGrams: Int,
         loafCount: Int,
         lang: AppLanguage,
-        flourMix: FlourMixConfig
+        flourMix: FlourMixConfig,
+        ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C
     ): List<RecipeStep> {
         val ing = ingredients(flourGrams, loafCount, flourMix)
-        val tm = timings(flourGrams, loafCount)
+        val tm = timings(flourGrams, loafCount, ambientTempC)
         val bulkLabel = formatDurationCompact(tm.bulkMinutes)
         val foldIntervalMin = (tm.bulkMinutes / (BULK_FOLD_COUNT + 1).toDouble()).roundToInt()
 

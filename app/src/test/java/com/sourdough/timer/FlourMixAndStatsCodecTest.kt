@@ -1,5 +1,6 @@
 package com.sourdough.timer
 
+import com.sourdough.timer.data.AmbientTemperatureRepository
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeExtrasCodec
 import com.sourdough.timer.data.BakeJsonCodec
@@ -423,5 +424,62 @@ class FlourMixAndStatsCodecTest {
         assertEquals(0, emptyStats.totalBakes)
         assertTrue(emptyStats.recentSeries.isEmpty())
         assertTrue(emptyStats.presetBreakdown.isEmpty())
+    }
+
+    @Test
+    fun q10TemperatureBulkScalingWeatherEstimationAndSyncPayload() {
+        // 1. Baseline 22°C preserves exact 300m (5h00) bulk time
+        val t22 = ScalingCalculator.timings(500, 1, 22.0)
+        assertEquals(300, t22.bulkMinutes)
+        assertEquals(22.0, t22.ambientTempC, 1e-6)
+
+        // 2. Warmer shortens bulk monotonically, cooler lengthens bulk monotonically
+        val t26 = ScalingCalculator.timings(500, 1, 26.0)
+        val t18 = ScalingCalculator.timings(500, 1, 18.0)
+        assertTrue("26°C bulk (${t26.bulkMinutes}m) should be faster than 22°C", t26.bulkMinutes in 205..225)
+        assertTrue("18°C bulk (${t18.bulkMinutes}m) should be slower than 22°C", t18.bulkMinutes in 405..430)
+
+        // Extreme clamping stays safe inside [150, 540] minutes
+        val tExtremeHot = ScalingCalculator.timings(500, 1, 45.0)
+        val tExtremeCold = ScalingCalculator.timings(500, 1, 2.0)
+        assertEquals(ScalingCalculator.MAX_AMBIENT_TEMP_C, tExtremeHot.ambientTempC, 1e-6)
+        assertEquals(ScalingCalculator.MIN_AMBIENT_TEMP_C, tExtremeCold.ambientTempC, 1e-6)
+        assertTrue(tExtremeHot.bulkMinutes in ScalingCalculator.MIN_BULK_MINUTES..ScalingCalculator.MAX_BULK_MINUTES)
+        assertTrue(tExtremeCold.bulkMinutes in ScalingCalculator.MIN_BULK_MINUTES..ScalingCalculator.MAX_BULK_MINUTES)
+
+        // 3. 6 folds evenly scaled & strictly increasing at warm temp (26°C)
+        val warmSteps = ScalingCalculator.scaledBulkSteps(500, 1, 26.0)
+        assertEquals(7, warmSteps.size)
+        assertEquals(t26.bulkMinutes, warmSteps.last().minutes)
+        for (i in 1 until warmSteps.size) {
+            assertTrue(warmSteps[i].minutes > warmSteps[i - 1].minutes)
+        }
+
+        // 4. Outdoor-to-kitchen estimation clamps realistically for cold winter & hot summer
+        val winterEst = ScalingCalculator.estimateKitchenTempFromOutdoor(5.0)
+        assertTrue("Winter outdoor 5°C should estimate heated kitchen 18–20°C, got $winterEst", winterEst in 18.0..20.0)
+        assertEquals(21.0, ScalingCalculator.estimateKitchenTempFromOutdoor(21.0), 1e-6)
+        val summerEst = ScalingCalculator.estimateKitchenTempFromOutdoor(32.0)
+        assertTrue("Summer outdoor 32°C should moderate indoor kitchen to 28–30°C, got $summerEst", summerEst in 28.0..30.0)
+
+        // 5. Open-Meteo pure-Kotlin JSON parser ignores current_units and extracts temperature_2m
+        val openMeteoSample = """
+            {"latitude":-37.68,"longitude":176.16,"current_units":{"time":"iso8601","interval":"seconds","temperature_2m":"°C"},"current":{"time":"2026-12-24T09:00","interval":900,"temperature_2m":23.4}}
+        """.trimIndent()
+        assertEquals(23.4, AmbientTemperatureRepository.parseOpenMeteoTemperatureC(openMeteoSample)!!, 1e-6)
+        val negativeSample = """{"current":{"temperature_2m":-4.5}}"""
+        assertEquals(-4.5, AmbientTemperatureRepository.parseOpenMeteoTemperatureC(negativeSample)!!, 1e-6)
+        assertNull(AmbientTemperatureRepository.parseOpenMeteoTemperatureC("""{"current_units":{"temperature_2m":"°C"}}"""))
+
+        // 6. BakeExtrasCodec round-trip & sync payload transmit ambient_temp_c
+        val bake = BakeSession(id = "temp-bake", flourGrams = 500, loafCount = 1, ambientTempC = 25.5)
+        val encoded = BakeExtrasCodec.encode(listOf(bake))
+        val hydrated = BakeExtrasCodec.hydrate(listOf(BakeSession(id = "temp-bake")), encoded).first()
+        assertEquals(25.5, hydrated.ambientTempC, 1e-6)
+
+        val payload = BakeSyncFormatter.buildBakeRecord(hydrated, AppLanguage.EN, 1_700_000_000_000L)
+        assertEquals(25.5, payload.ambientTempC!!, 1e-6)
+        val json = BakeJsonCodec.encodeBakeRecord(payload)
+        assertTrue(json.contains("\"ambient_temp_c\":25.5"))
     }
 }

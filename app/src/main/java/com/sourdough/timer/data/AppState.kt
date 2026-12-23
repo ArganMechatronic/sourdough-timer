@@ -220,6 +220,7 @@ data class SourdoughState(
     val triggeredIds: Set<Int> get() = activeBake.triggeredIds
     val activeAlertId: Int? get() = activeBake.activeAlertId
     val flourMix: FlourMixConfig get() = activeBake.flourMix
+    val ambientTempC: Double get() = activeBake.ambientTempC
 
     fun elapsedMs(nowMs: Long): Long = activeBake.elapsedMs(nowMs)
     fun effectiveStartTimestamp(nowMs: Long): Long = activeBake.effectiveStartTimestamp(nowMs)

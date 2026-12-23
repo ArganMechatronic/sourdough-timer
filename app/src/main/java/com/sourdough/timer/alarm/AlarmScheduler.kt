@@ -46,7 +46,7 @@ class AlarmScheduler(private val context: Context) {
             BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN !in bake.checkedIds
         if (bake.status != TimerStatus.RUNNING && !allowBakingOvertimeOnly) return
 
-        val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+        val timings = bake.currentTimings()
         when (bake.bakeStage) {
             BakeStage.PREPARATION -> {
                 val targetId = BakeAlarmTarget.TARGET_ID_AUTOLYSE
@@ -59,7 +59,7 @@ class AlarmScheduler(private val context: Context) {
                 }
             }
             BakeStage.BULK_FERMENTATION -> {
-                val steps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
+                val steps = bake.scaledBulkSteps()
                 for (step in steps) {
                     if (step.id in bake.checkedIds || step.id in bake.triggeredIds) continue
                     val triggerAtMs = startTs + step.offsetMs

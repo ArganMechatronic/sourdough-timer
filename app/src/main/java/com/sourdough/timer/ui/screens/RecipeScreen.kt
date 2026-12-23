@@ -31,16 +31,19 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +101,9 @@ fun RecipeScreen(
     onAdjustFlourPct: (FlourAdjustTarget, Int) -> Unit = { _, _ -> },
     onAdjustSeedPct: (SeedType, Int) -> Unit = { _, _ -> },
     onAdjustHydrationPct: (Double) -> Unit = {},
+    onAdjustAmbientTemp: (Double) -> Unit = {},
+    isDetectingTemp: Boolean = false,
+    onDetectAmbientTemp: () -> Unit = {},
     onToggleIngredient: (String) -> Unit,
     onStartPauseAutolyse: () -> Unit,
     onResetAutolyse: () -> Unit,
@@ -107,6 +113,9 @@ fun RecipeScreen(
     val colors = SourdoughTheme.colors
     val scalingLocked = state.isScalingLocked()
     val flourMix = state.flourMix
+    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
+        state.currentTimings()
+    }
     val ingredients = remember(state.flourGrams, state.loafCount, flourMix, state.lang) {
         ScalingCalculator.scaledIngredientsList(state.flourGrams, state.loafCount, state.lang, flourMix)
     }
@@ -114,9 +123,14 @@ fun RecipeScreen(
         ScalingCalculator.ingredients(state.flourGrams, state.loafCount, flourMix)
     }
     // Only pre-bulk mixing steps (1..3); steps 4..8 are live stages on the timeline
-    val mixingSteps = remember(state.flourGrams, state.loafCount, flourMix, state.lang) {
-        ScalingCalculator.scaledRecipeSteps(state.flourGrams, state.loafCount, state.lang, flourMix)
-            .filter { it.num <= 3 }
+    val mixingSteps = remember(state.flourGrams, state.loafCount, flourMix, state.ambientTempC, state.lang) {
+        ScalingCalculator.scaledRecipeSteps(
+            state.flourGrams,
+            state.loafCount,
+            state.lang,
+            flourMix,
+            state.ambientTempC
+        ).filter { it.num <= 3 }
     }
 
     var flourInputText by remember { mutableStateOf(state.flourGrams.toString()) }
@@ -556,6 +570,122 @@ fun RecipeScreen(
                             onMinus = { onAdjustHydrationPct(-1.0) },
                             onPlus = { onAdjustHydrationPct(1.0) }
                         )
+                        // Kitchen / ambient temperature stepper + auto-detect (drives Q10 bulk time)
+                        HorizontalDivider(color = colors.border.copy(alpha = 0.45f))
+
+                        val tempDisplay = if (state.ambientTempC % 1.0 == 0.0) {
+                            "${state.ambientTempC.toInt()}°C"
+                        } else {
+                            String.format(Locale.US, "%.1f°C", state.ambientTempC)
+                        }
+                        val bulkCompact = ScalingCalculator.formatDurationCompact(timings.bulkMinutes)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Thermostat,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = strings.extras.ambientTempLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.text
+                                    )
+                                    Text(
+                                        text = strings.extras.ambientTempBulkEst(bulkCompact),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = colors.accent
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onDetectAmbientTemp,
+                                    enabled = !isDetectingTemp,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    if (isDetectingTemp) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = colors.accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MyLocation,
+                                            contentDescription = strings.extras.ambientTempDetectDesc,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onAdjustAmbientTemp(-1.0) },
+                                    enabled = state.ambientTempC > ScalingCalculator.MIN_AMBIENT_TEMP_C,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = colors.text
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = tempDisplay,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.text
+                                )
+
+                                OutlinedButton(
+                                    onClick = { onAdjustAmbientTemp(1.0) },
+                                    enabled = state.ambientTempC < ScalingCalculator.MAX_AMBIENT_TEMP_C,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.background,
+                                        contentColor = colors.text
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -913,6 +1043,11 @@ fun RecipeScreen(
                             calculatedIng.morningWaterGrams,
                             calculatedIng.morningFlourGrams
                         ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                    Text(
+                        text = strings.extras.ambientTempTip,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted
                     )

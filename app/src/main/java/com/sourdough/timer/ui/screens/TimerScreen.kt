@@ -130,6 +130,9 @@ fun TimerScreen(
     onAdjustFlourPct: (FlourAdjustTarget, Int) -> Unit = { _, _ -> },
     onAdjustSeedPct: (SeedType, Int) -> Unit = { _, _ -> },
     onAdjustHydrationPct: (Double) -> Unit = {},
+    onAdjustAmbientTemp: (Double) -> Unit = {},
+    isDetectingTemp: Boolean = false,
+    onDetectAmbientTemp: () -> Unit = {},
     onToggleIngredient: (String) -> Unit,
     onProceedToBulk: () -> Unit,
     onStartPause: () -> Unit,
@@ -156,13 +159,13 @@ fun TimerScreen(
         viewedStage = activeBake.bakeStage
     }
 
-    val timings = remember(state.flourGrams, state.loafCount) {
+    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
         state.currentTimings()
     }
     val ingredients = remember(state.flourGrams, state.loafCount, state.flourMix) {
         state.currentIngredients()
     }
-    val bulkSteps = remember(state.flourGrams, state.loafCount) {
+    val bulkSteps = remember(state.flourGrams, state.loafCount, state.ambientTempC) {
         state.scaledBulkSteps()
     }
     val stageDurationMs = state.currentStageDurationMs()
@@ -220,6 +223,9 @@ fun TimerScreen(
                 onAdjustFlourPct = onAdjustFlourPct,
                 onAdjustSeedPct = onAdjustSeedPct,
                 onAdjustHydrationPct = onAdjustHydrationPct,
+                onAdjustAmbientTemp = onAdjustAmbientTemp,
+                isDetectingTemp = isDetectingTemp,
+                onDetectAmbientTemp = onDetectAmbientTemp,
                 onToggleIngredient = onToggleIngredient,
                 onStartPauseAutolyse = onStartPause,
                 onResetAutolyse = onResetAutolyse,

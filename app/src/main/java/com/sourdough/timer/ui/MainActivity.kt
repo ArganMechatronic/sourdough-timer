@@ -135,6 +135,7 @@ private fun SourdoughAppRoot(
     val canPostNotifications by viewModel.canPostNotifications.collectAsStateWithLifecycle()
     val serverHealthState by viewModel.serverHealthState.collectAsStateWithLifecycle()
     val statsState by viewModel.statsState.collectAsStateWithLifecycle()
+    val isDetectingTemp by viewModel.isDetectingTemp.collectAsStateWithLifecycle()
 
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -150,6 +151,14 @@ private fun SourdoughAppRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.onNotificationPermissionResult(granted)
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.detectAmbientTemp(onRequestLocationPermission = {})
+        }
     }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
@@ -319,6 +328,15 @@ private fun SourdoughAppRoot(
                         onAdjustFlourPct = viewModel::adjustFlourPct,
                         onAdjustSeedPct = viewModel::adjustSeedPct,
                         onAdjustHydrationPct = viewModel::adjustHydrationPct,
+                        onAdjustAmbientTemp = viewModel::adjustAmbientTempC,
+                        isDetectingTemp = isDetectingTemp,
+                        onDetectAmbientTemp = {
+                            viewModel.detectAmbientTemp(
+                                onRequestLocationPermission = {
+                                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                }
+                            )
+                        },
                         onToggleIngredient = viewModel::toggleIngredient,
                         onProceedToBulk = viewModel::proceedToBulkFermentation,
                         onStartPause = {

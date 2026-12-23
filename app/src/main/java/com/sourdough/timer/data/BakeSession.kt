@@ -31,7 +31,8 @@ data class BakeSession(
     val bulkActualMinutes: Int = 0,
     val coldProofActualMinutes: Int = 0,
     val bakeActualMinutes: Int = 0,
-    val coolingActualMinutes: Int = 0
+    val coolingActualMinutes: Int = 0,
+    val ambientTempC: Double = ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
 ) {
     val scale: Int get() = if (loafCount >= 2) 2 else 1
 
@@ -88,13 +89,14 @@ data class BakeSession(
         coolingActualMinutes = 0
     )
 
-    fun currentTimings(): ScaledTimings = ScalingCalculator.timings(flourGrams, loafCount)
+    fun currentTimings(): ScaledTimings =
+        ScalingCalculator.timings(flourGrams, loafCount, ambientTempC)
 
     fun currentIngredients(): ScaledIngredients =
         ScalingCalculator.ingredients(flourGrams, loafCount, flourMix)
 
     fun scaledBulkSteps(): List<FermentationStep> =
-        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount)
+        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount, ambientTempC)
 
     fun currentStageDurationMs(): Long = activeStageDurationMs(this)
 
@@ -347,7 +349,8 @@ object BakeExtrasCodec {
         val bulkActualMinutes: Int,
         val coldProofActualMinutes: Int,
         val bakeActualMinutes: Int,
-        val coolingActualMinutes: Int
+        val coolingActualMinutes: Int,
+        val ambientTempC: Double
     )
 
     fun encode(bakes: List<BakeSession>): String {
@@ -373,7 +376,8 @@ object BakeExtrasCodec {
                 b.bulkActualMinutes.coerceAtLeast(0).toString(),
                 b.coldProofActualMinutes.coerceAtLeast(0).toString(),
                 b.bakeActualMinutes.coerceAtLeast(0).toString(),
-                b.coolingActualMinutes.coerceAtLeast(0).toString()
+                b.coolingActualMinutes.coerceAtLeast(0).toString(),
+                ScalingCalculator.clampAmbientTempC(b.ambientTempC).toString()
             ).joinToString(FIELD_SEP)
         }
     }
@@ -393,7 +397,8 @@ object BakeExtrasCodec {
                 bulkActualMinutes = extras.bulkActualMinutes,
                 coldProofActualMinutes = extras.coldProofActualMinutes,
                 bakeActualMinutes = extras.bakeActualMinutes,
-                coolingActualMinutes = extras.coolingActualMinutes
+                coolingActualMinutes = extras.coolingActualMinutes,
+                ambientTempC = extras.ambientTempC
             )
         }
     }
@@ -444,6 +449,13 @@ object BakeExtrasCodec {
             val coldProofMin = parts[14].toIntOrNull()?.coerceAtLeast(0) ?: 0
             val bakeMin = parts[15].toIntOrNull()?.coerceAtLeast(0) ?: 0
             val coolingMin = parts[16].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val ambientTempC = if (parts.size > 17) {
+                ScalingCalculator.clampAmbientTempC(
+                    parts[17].toDoubleOrNull() ?: ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
+                )
+            } else {
+                ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
+            }
 
             result[id] = DecodedExtras(
                 flourMix = mix,
@@ -454,7 +466,8 @@ object BakeExtrasCodec {
                 bulkActualMinutes = bulkMin,
                 coldProofActualMinutes = coldProofMin,
                 bakeActualMinutes = bakeMin,
-                coolingActualMinutes = coolingMin
+                coolingActualMinutes = coolingMin,
+                ambientTempC = ambientTempC
             )
         }
         return result

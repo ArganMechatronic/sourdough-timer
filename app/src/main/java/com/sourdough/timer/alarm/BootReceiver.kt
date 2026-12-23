@@ -77,8 +77,16 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.BULK_FERMENTATION -> {
-                val bulkSteps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
-                val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(bake.flourGrams, bake.loafCount)
+                val bulkSteps = ScalingCalculator.scaledBulkSteps(
+                    bake.flourGrams,
+                    bake.loafCount,
+                    bake.ambientTempC
+                )
+                val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(
+                    bake.flourGrams,
+                    bake.loafCount,
+                    bake.ambientTempC
+                )
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val passedStepIds = bulkSteps
                     .filter { elapsedMs >= it.offsetMs }
@@ -113,7 +121,7 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.BAKING -> {
-                val timings = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+                val timings = bake.currentTimings()
                 val stageDurationMs = timings.totalBakingDurationMs
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val passedPhaseIds = OvenPhase.entries

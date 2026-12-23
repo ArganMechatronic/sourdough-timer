@@ -329,7 +329,7 @@ object BakeSyncFormatter {
             coldProofMinutes = coldProofMin,
             bakeMinutes = bakeMin,
             coolingMinutes = coolingMin,
-            ambientTempC = null,
+            ambientTempC = ScalingCalculator.clampAmbientTempC(bake.ambientTempC),
             outcome = "unknown",
             ingredients = ingredientPayloads
         )

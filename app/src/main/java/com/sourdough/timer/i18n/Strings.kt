@@ -109,7 +109,15 @@ data class CrumbExtraStrings(
     val statsChartMixSub: String,
     val statsRecentBakesTitle: String,
     val statsViewPhotoDesc: String,
-    val statsAvgLabel: String
+    val statsAvgLabel: String,
+    // Temperature-aware bulk fermentation
+    val ambientTempLabel: String,
+    val ambientTempDetectDesc: String,
+    val ambientTempBulkEst: (String) -> String,
+    val ambientTempTip: String,
+    val toastTempFromSensor: (String) -> String,
+    val toastTempFromWeather: (String, String) -> String,
+    val toastTempUnavailable: String
 )
 
 data class AppStrings(
@@ -735,7 +743,14 @@ object Strings {
             statsChartMixSub = "Cumul sur toutes les cuissons",
             statsRecentBakesTitle = "Cuissons récentes",
             statsViewPhotoDesc = "Voir la photo",
-            statsAvgLabel = "Moy."
+            statsAvgLabel = "Moy.",
+            ambientTempLabel = "Temp. ambiante",
+            ambientTempDetectDesc = "Estimer via météo locale ou capteur",
+            ambientTempBulkEst = { dur -> "Pointage ~$dur" },
+            ambientTempTip = "Le pointage s'adapte à la température : ~5h00 à 22°C, plus court au chaud, plus long au frais. L'icône de position estime la température de cuisine via la météo locale ou un capteur ambiant.",
+            toastTempFromSensor = { temp -> "Capteur ambiant : $temp" },
+            toastTempFromWeather = { outdoor, kitchen -> "Extérieur $outdoor • cuisine estimée $kitchen" },
+            toastTempUnavailable = "Impossible d'estimer la température. Ajustez manuellement."
         )
     )
 
@@ -1074,7 +1089,14 @@ object Strings {
             statsChartMixSub = "Cumulative share across bakes",
             statsRecentBakesTitle = "Recent Bakes",
             statsViewPhotoDesc = "View photo",
-            statsAvgLabel = "Avg"
+            statsAvgLabel = "Avg",
+            ambientTempLabel = "Room temp",
+            ambientTempDetectDesc = "Estimate from local weather or sensor",
+            ambientTempBulkEst = { dur -> "Bulk ~$dur" },
+            ambientTempTip = "Bulk fermentation adapts to temperature: ~5h00 at 22°C, faster when warmer and slower when cooler. The location button estimates kitchen temp from local weather or a hardware ambient sensor.",
+            toastTempFromSensor = { temp -> "Ambient sensor: $temp" },
+            toastTempFromWeather = { outdoor, kitchen -> "Outside $outdoor • est. kitchen $kitchen" },
+            toastTempUnavailable = "Could not detect temperature. Adjust manually."
         )
     )
 

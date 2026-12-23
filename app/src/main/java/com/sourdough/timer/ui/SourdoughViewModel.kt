@@ -8,6 +8,8 @@ import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
+import com.sourdough.timer.data.AmbientTempResult
+import com.sourdough.timer.data.AmbientTemperatureRepository
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BULK_FOLD_COUNT
@@ -301,6 +303,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
+    private val _isDetectingTemp = MutableStateFlow(false)
+    val isDetectingTemp: StateFlow<Boolean> = _isDetectingTemp.asStateFlow()
+
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
 
@@ -425,11 +430,8 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             BakeStage.BULK_FERMENTATION -> {
-                val steps = ScalingCalculator.scaledBulkSteps(bake.flourGrams, bake.loafCount)
-                val stageDurationMs = ScalingCalculator.scaledBulkDurationMs(
-                    bake.flourGrams,
-                    bake.loafCount
-                )
+                val steps = bake.scaledBulkSteps()
+                val stageDurationMs = bake.currentTimings().bulkDurationMs
                 val elapsed = bake.currentStageElapsedMs(now)
                 val newlyDue = steps.filter { step ->
                     elapsed >= step.offsetMs && step.id !in bake.triggeredIds
@@ -805,6 +807,71 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     b.copy(flourGrams = clampedFlour, loafCount = clampedLoaves)
                 }
             }
+        }
+    }
+
+    fun setAmbientTempC(tempC: Double) {
+        if (state.value.isScalingLocked()) return
+        val clamped = ScalingCalculator.clampAmbientTempC(tempC)
+        val activeId = state.value.activeBake.id
+        viewModelScope.launch {
+            persistSessionChange(activeId) { b ->
+                if (b.isScalingLocked()) return@persistSessionChange b
+                b.copy(ambientTempC = clamped)
+            }
+        }
+    }
+
+    fun adjustAmbientTempC(deltaC: Double) {
+        setAmbientTempC(state.value.ambientTempC + deltaC)
+    }
+
+    fun detectAmbientTemp(onRequestLocationPermission: () -> Unit) {
+        if (state.value.isScalingLocked() || _isDetectingTemp.value) return
+        val activeId = state.value.activeBake.id
+        val tr = Strings.forLang(state.value.lang)
+        viewModelScope.launch {
+            _isDetectingTemp.value = true
+            try {
+                when (val result = AmbientTemperatureRepository.detectTemperature(app)) {
+                    is AmbientTempResult.SensorReading -> {
+                        persistSessionChange(activeId) { b ->
+                            if (b.isScalingLocked()) return@persistSessionChange b
+                            b.copy(ambientTempC = result.tempC)
+                        }
+                        emitToast(tr.extras.toastTempFromSensor(formatTempC(result.tempC)))
+                    }
+                    is AmbientTempResult.WeatherReading -> {
+                        persistSessionChange(activeId) { b ->
+                            if (b.isScalingLocked()) return@persistSessionChange b
+                            b.copy(ambientTempC = result.estimatedKitchenTempC)
+                        }
+                        emitToast(
+                            tr.extras.toastTempFromWeather(
+                                formatTempC(result.outdoorTempC),
+                                formatTempC(result.estimatedKitchenTempC)
+                            )
+                        )
+                    }
+                    AmbientTempResult.PermissionRequired -> {
+                        onRequestLocationPermission()
+                    }
+                    is AmbientTempResult.Unavailable -> {
+                        emitToast(tr.extras.toastTempUnavailable)
+                    }
+                }
+            } finally {
+                _isDetectingTemp.value = false
+            }
+        }
+    }
+
+    private fun formatTempC(tempC: Double): String {
+        val rounded = kotlin.math.round(tempC * 10.0) / 10.0
+        return if (rounded % 1.0 == 0.0) {
+            "${rounded.toInt()}°C"
+        } else {
+            String.format(java.util.Locale.US, "%.1f°C", rounded)
         }
     }
 
