@@ -217,31 +217,60 @@ fun CrumbStageMascot(
                     drawPath(rightOuter, color = colors.accentLight.copy(alpha = outerAlpha), style = stroke)
                 }
 
-                BakeStage.SECOND_SHAPING -> {
-                    // Cozy boule nestled inside a ribbed banneton basket
-                    val swayDeg = pulse * 2.5f
+                BakeStage.COLD_PROOF -> {
+                    // Merged Banneton + Fridge: cozy in woven banneton when IDLE,
+                    // freezing & shivering in its banneton with frost + snowflakes when RUNNING
+                    val inFridge = status == TimerStatus.RUNNING
+                    val frostColor = Color(0xFF7CC4FA)
+                    val shiverX = if (inFridge) shiver * 2.2.dp.toPx() else 0f
+                    val swayDeg = if (inFridge) 0f else pulse * 2.5f
+
+                    if (inFridge) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    frostColor.copy(alpha = 0.34f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx, baseCy),
+                                radius = bouleSize * 0.78f
+                            ),
+                            radius = bouleSize * 0.78f,
+                            center = Offset(cx, baseCy)
+                        )
+                    }
+
                     withTransform({
-                        rotate(degrees = swayDeg, pivot = Offset(cx, baseCy + bouleSize * 0.25f))
+                        if (swayDeg != 0f) {
+                            rotate(degrees = swayDeg, pivot = Offset(cx, baseCy + bouleSize * 0.25f))
+                        }
                     }) {
                         drawCrumbBoule(
-                            center = Offset(cx, baseCy - 4.dp.toPx()),
-                            diameter = bouleSize * 0.90f
+                            center = Offset(cx + shiverX, baseCy - 4.dp.toPx()),
+                            diameter = bouleSize * 0.90f,
+                            scaleX = if (inFridge) 0.97f else 1f,
+                            scaleY = if (inFridge) 1.02f else 1f,
+                            tintOverlay = if (inFridge) frostColor.copy(alpha = 0.24f) else null
                         )
                         // Minimalist woven banneton cradle covering lower half
                         val bw = bouleSize * 1.12f
                         val bh = bouleSize * 0.42f
                         val topY = baseCy + 2.dp.toPx()
+                        val basketCx = cx + shiverX * 0.45f
                         val basketPath = Path().apply {
-                            moveTo(cx - bw / 2f, topY)
-                            lineTo(cx - bw * 0.38f, topY + bh)
-                            quadraticTo(cx, topY + bh + 6.dp.toPx(), cx + bw * 0.38f, topY + bh)
-                            lineTo(cx + bw / 2f, topY)
+                            moveTo(basketCx - bw / 2f, topY)
+                            lineTo(basketCx - bw * 0.38f, topY + bh)
+                            quadraticTo(basketCx, topY + bh + 6.dp.toPx(), basketCx + bw * 0.38f, topY + bh)
+                            lineTo(basketCx + bw / 2f, topY)
                             close()
                         }
-                        drawPath(basketPath, color = Color(0xFFD6B48A))
                         drawPath(
                             basketPath,
-                            color = Color(0xFF9C764C),
+                            color = if (inFridge) Color(0xFFC5B8A8) else Color(0xFFD6B48A)
+                        )
+                        drawPath(
+                            basketPath,
+                            color = if (inFridge) Color(0xFF7D8E9B) else Color(0xFF9C764C),
                             style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
                         )
                         // Horizontal cane coils
@@ -249,51 +278,29 @@ fun CrumbStageMascot(
                             val ry = topY + bh * (i / 3f)
                             val inset = bw * 0.05f * i
                             drawLine(
-                                color = Color(0xFF9C764C).copy(alpha = 0.7f),
-                                start = Offset(cx - bw / 2f + inset, ry),
-                                end = Offset(cx + bw / 2f - inset, ry),
+                                color = (if (inFridge) Color(0xFF7D8E9B) else Color(0xFF9C764C)).copy(alpha = 0.7f),
+                                start = Offset(basketCx - bw / 2f + inset, ry),
+                                end = Offset(basketCx + bw / 2f - inset, ry),
                                 strokeWidth = 1.4.dp.toPx(),
                                 cap = StrokeCap.Round
                             )
                         }
                     }
-                }
 
-                BakeStage.COLD_PROOF -> {
-                    // Freezing & shivering in the fridge with icy frost aura and snowflakes
-                    val shiverX = shiver * 2.2.dp.toPx()
-                    val frostColor = Color(0xFF7CC4FA)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                frostColor.copy(alpha = 0.34f),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, baseCy),
-                            radius = bouleSize * 0.78f
-                        ),
-                        radius = bouleSize * 0.78f,
-                        center = Offset(cx, baseCy)
-                    )
-                    drawCrumbBoule(
-                        center = Offset(cx + shiverX, baseCy),
-                        diameter = bouleSize,
-                        scaleX = 0.97f,
-                        scaleY = 1.02f,
-                        tintOverlay = frostColor.copy(alpha = 0.24f)
-                    )
-                    // Drifting snowflakes
-                    val flakeXs = listOf(-0.78f, -0.42f, 0.44f, 0.78f)
-                    flakeXs.forEachIndexed { idx, xFactor ->
-                        val p = (flowPhase + idx * 0.25f) % 1f
-                        val py = baseCy - bouleSize * 0.68f + p * bouleSize * 0.95f
-                        val px = cx + bouleSize * xFactor + sin((p + idx * 0.4f) * 2 * PI).toFloat() * 4.dp.toPx()
-                        val alpha = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                        drawSnowflake(
-                            center = Offset(px, py),
-                            radius = (3.2f + (idx % 2) * 1.1f).dp.toPx(),
-                            color = frostColor.copy(alpha = 0.85f * alpha)
-                        )
+                    if (inFridge) {
+                        // Drifting snowflakes
+                        val flakeXs = listOf(-0.78f, -0.42f, 0.44f, 0.78f)
+                        flakeXs.forEachIndexed { idx, xFactor ->
+                            val p = (flowPhase + idx * 0.25f) % 1f
+                            val py = baseCy - bouleSize * 0.68f + p * bouleSize * 0.95f
+                            val px = cx + bouleSize * xFactor + sin((p + idx * 0.4f) * 2 * PI).toFloat() * 4.dp.toPx()
+                            val alpha = sin(p * PI).toFloat().coerceIn(0f, 1f)
+                            drawSnowflake(
+                                center = Offset(px, py),
+                                radius = (3.2f + (idx % 2) * 1.1f).dp.toPx(),
+                                color = frostColor.copy(alpha = 0.85f * alpha)
+                            )
+                        }
                     }
                 }
 

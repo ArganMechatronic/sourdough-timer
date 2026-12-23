@@ -413,7 +413,6 @@ class AcceptanceR1R2R3Test {
 
         val stBulk = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BULK_FERMENTATION) }
         val stShape1 = state600.updateActiveBake { it.copy(bakeStage = BakeStage.FIRST_SHAPING) }
-        val stShape2 = state600.updateActiveBake { it.copy(bakeStage = BakeStage.SECOND_SHAPING) }
         val stFridge = state600.updateActiveBake { it.copy(bakeStage = BakeStage.COLD_PROOF) }
         val stOvenOpen = state600.updateActiveBake { it.copy(bakeStage = BakeStage.BAKING, ovenPhase = OvenPhase.OPEN) }
 
@@ -425,7 +424,6 @@ class AcceptanceR1R2R3Test {
         assertFalse(isTargetValidForState(bulkFinal, stShape1))
 
         for (t in targets) {
-            assertFalse(isTargetValidForState(t, stShape2))
             assertFalse(isTargetValidForState(t, stFridge))
         }
 

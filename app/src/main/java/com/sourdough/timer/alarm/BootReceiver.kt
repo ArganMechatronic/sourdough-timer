@@ -158,7 +158,6 @@ class BootReceiver : BroadcastReceiver() {
                 }
             }
 
-            BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF -> bake
         }
     }

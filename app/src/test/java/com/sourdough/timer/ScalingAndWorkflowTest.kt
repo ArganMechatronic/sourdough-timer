@@ -185,15 +185,17 @@ class ScalingAndWorkflowTest {
         val tAfterShape1 = tAfterBulk + 20 * 60_000L
         assertEquals(TOTAL_MS + 20 * 60_000L, shape1State.totalBakePrepMs(tAfterShape1))
 
-        // 3. Second shaping (manual -> no active timer elapsed)
+        // 3. Merged Banneton & Fridge (IDLE before putting in fridge -> no active timer elapsed)
         val shape2Accum = TOTAL_MS + 20 * 60_000L
         val shape2State = SourdoughState(
-            bakeStage = BakeStage.SECOND_SHAPING,
+            bakeStage = BakeStage.COLD_PROOF,
+            fridgeStartTimestamp = null,
             status = TimerStatus.IDLE,
             accumulatedPrepMs = shape2Accum
         )
         assertTrue(shape2State.isScalingLocked())
         assertEquals(shape2Accum, shape2State.totalBakePrepMs(tAfterShape1 + 5 * 60_000L))
+        assertEquals(BakeStage.COLD_PROOF, BakeStage.fromCode("second_shaping"))
 
         // 4. Cold proof chronometer counting UP for 12h
         val fridgeStart = tAfterShape1 + 5 * 60_000L

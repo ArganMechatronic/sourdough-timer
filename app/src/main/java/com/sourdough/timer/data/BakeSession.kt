@@ -87,7 +87,6 @@ data class BakeSession(
 
     fun currentStageElapsedMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COLD_PROOF -> fridgeElapsedMs(nowMs)
-        BakeStage.SECOND_SHAPING -> 0L
         BakeStage.PREPARATION,
         BakeStage.BULK_FERMENTATION,
         BakeStage.FIRST_SHAPING,
@@ -115,7 +114,6 @@ data class BakeSession(
     fun totalBakePrepMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COMPLETED -> accumulatedPrepMs
         BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
-        BakeStage.SECOND_SHAPING -> accumulatedPrepMs
         BakeStage.PREPARATION, BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING ->
             accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
     }
@@ -125,7 +123,7 @@ data class BakeSession(
             (bakeStage != BakeStage.PREPARATION && bakeStage != BakeStage.BULK_FERMENTATION)
 
     fun isInProgress(): Boolean = when (bakeStage) {
-        BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> true
+        BakeStage.COLD_PROOF -> true
         BakeStage.PREPARATION, BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.COMPLETED ->
             status == TimerStatus.RUNNING || status == TimerStatus.PAUSED
         BakeStage.BAKING ->

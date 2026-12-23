@@ -257,23 +257,16 @@ fun TimerScreen(
                     )
                 }
 
-                BakeStage.SECOND_SHAPING -> {
-                    SecondShapingCard(
+                BakeStage.COLD_PROOF -> {
+                    ColdProofChronometerCard(
                         strings = strings,
+                        inFridge = state.fridgeStartTimestamp != null && state.status == TimerStatus.RUNNING,
+                        fridgeStartTimestamp = state.fridgeStartTimestamp,
+                        fridgeElapsedMs = state.fridgeElapsedMs(nowMs),
                         loafCount = ingredients.loafCount,
                         singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
                         totalPrepMs = state.totalBakePrepMs(nowMs),
                         onPutInFridge = onPutInFridge,
-                        onResetClick = onResetClick
-                    )
-                }
-
-                BakeStage.COLD_PROOF -> {
-                    ColdProofChronometerCard(
-                        strings = strings,
-                        fridgeStartTimestamp = state.fridgeStartTimestamp ?: nowMs,
-                        fridgeElapsedMs = state.fridgeElapsedMs(nowMs),
-                        totalPrepMs = state.totalBakePrepMs(nowMs),
                         onStartBaking = onStartBaking,
                         onResetClick = onResetClick
                     )
@@ -325,7 +318,11 @@ fun TimerScreen(
         // Animated Crumb bread mascot reacting to the viewed/active stage
         CrumbStageMascot(
             stage = viewedStage,
-            status = if (viewedStage == state.bakeStage) state.status else TimerStatus.IDLE,
+            status = when {
+                viewedStage == state.bakeStage -> state.status
+                viewedStage == BakeStage.COLD_PROOF -> TimerStatus.RUNNING
+                else -> TimerStatus.IDLE
+            },
             modifier = Modifier.padding(top = 4.dp)
         )
     }
@@ -335,7 +332,6 @@ private fun stageShortLabel(stage: BakeStage, strings: AppStrings): String = whe
     BakeStage.PREPARATION -> strings.stagePrepShort
     BakeStage.BULK_FERMENTATION -> strings.stageBulkShort
     BakeStage.FIRST_SHAPING -> strings.stageShape1Short
-    BakeStage.SECOND_SHAPING -> strings.stageShape2Short
     BakeStage.COLD_PROOF -> strings.stageFridgeShort
     BakeStage.BAKING -> strings.stageBakeShort
     BakeStage.COMPLETED -> strings.stageDoneShort
@@ -495,10 +491,14 @@ private fun bakeChipLiveStatus(
     val label = stageShortLabel(bake.bakeStage, strings)
     return when (bake.bakeStage) {
         BakeStage.COLD_PROOF -> {
-            val totalMin = (bake.fridgeElapsedMs(nowMs) / 60_000L).coerceAtLeast(0L)
-            val h = totalMin / 60
-            val m = totalMin % 60
-            "$label ${h}h%02d".format(java.util.Locale.US, m)
+            if (bake.fridgeStartTimestamp == null || bake.status == TimerStatus.IDLE) {
+                strings.secondShapingTitle
+            } else {
+                val totalMin = (bake.fridgeElapsedMs(nowMs) / 60_000L).coerceAtLeast(0L)
+                val h = totalMin / 60
+                val m = totalMin % 60
+                "$label ${h}h%02d".format(java.util.Locale.US, m)
+            }
         }
         BakeStage.BAKING -> when (bake.status) {
             TimerStatus.RUNNING -> {
@@ -534,7 +534,6 @@ private fun bakeChipLiveStatus(
                 label
             }
         }
-        BakeStage.SECOND_SHAPING -> label
     }
 }
 
@@ -667,7 +666,6 @@ private fun StagePreviewCard(
         BakeStage.PREPARATION -> strings.ingredientsTitle
         BakeStage.BULK_FERMENTATION -> strings.stageBulkShort
         BakeStage.FIRST_SHAPING -> strings.firstShapingTitle
-        BakeStage.SECOND_SHAPING -> strings.secondShapingTitle
         BakeStage.COLD_PROOF -> strings.coldProofTitle
         BakeStage.BAKING -> strings.bakingTitle
         BakeStage.COMPLETED -> strings.completedTitle
@@ -763,23 +761,20 @@ private fun StagePreviewCard(
                     )
                 }
 
-                BakeStage.SECOND_SHAPING -> {
+                BakeStage.COLD_PROOF -> {
+                    Text(
+                        text = strings.expectedFinishFridgeWindowValue,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.accent
+                    )
                     Text(
                         text = strings.loafSingleWeightReadout(
                             loafCount,
                             singleLoafGrams,
                             loafCount * singleLoafGrams
                         ),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.textMuted
-                    )
-                }
-
-                BakeStage.COLD_PROOF -> {
-                    Text(
-                        text = strings.expectedFinishFridgeWindowValue,
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.accent
                     )
                 }
 
@@ -882,7 +877,7 @@ private fun StagePreviewCard(
                         color = colors.text
                     )
                 }
-                BakeStage.SECOND_SHAPING -> {
+                BakeStage.COLD_PROOF -> {
                     Text(
                         text = strings.secondShapingDesc,
                         style = MaterialTheme.typography.bodyMedium,
@@ -898,8 +893,7 @@ private fun StagePreviewCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted
                     )
-                }
-                BakeStage.COLD_PROOF -> {
+                    HorizontalDivider(color = colors.border)
                     Text(
                         text = strings.coldProofWindowLabel,
                         style = MaterialTheme.typography.titleSmall,
@@ -970,7 +964,6 @@ private fun BakeStageStepper(
         BakeStage.PREPARATION to strings.stagePrepShort,
         BakeStage.BULK_FERMENTATION to strings.stageBulkShort,
         BakeStage.FIRST_SHAPING to strings.stageShape1Short,
-        BakeStage.SECOND_SHAPING to strings.stageShape2Short,
         BakeStage.COLD_PROOF to strings.stageFridgeShort,
         BakeStage.BAKING to strings.stageBakeShort,
         BakeStage.COMPLETED to strings.stageDoneShort
@@ -1886,126 +1879,31 @@ private fun FirstShapingCard(
 }
 
 @Composable
-private fun SecondShapingCard(
+private fun ColdProofChronometerCard(
     strings: AppStrings,
+    inFridge: Boolean,
+    fridgeStartTimestamp: Long?,
+    fridgeElapsedMs: Long,
     loafCount: Int,
     singleLoafGrams: Int,
     totalPrepMs: Long,
     onPutInFridge: () -> Unit,
-    onResetClick: () -> Unit
-) {
-    val colors = SourdoughTheme.colors
-    var showInfoDialog by remember { mutableStateOf(false) }
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.background,
-        border = BorderStroke(1.25.dp, colors.border),
-        shadowElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = strings.secondShapingTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.text,
-                    modifier = Modifier.weight(1f)
-                )
-                StageInfoIconButton(
-                    contentDescription = strings.stageInfoDesc,
-                    onClick = { showInfoDialog = true }
-                )
-            }
-
-            Button(
-                onClick = onPutInFridge,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-            ) {
-                Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.putInFridgeBtn,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = strings.totalPrepMeta(TimeFormatting.formatHMS(totalPrepMs)),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textMuted
-                )
-                TextButton(onClick = onResetClick) {
-                    Text(strings.btnReset, color = colors.textMuted)
-                }
-            }
-        }
-    }
-
-    if (showInfoDialog) {
-        StageInfoDialog(
-            title = strings.secondShapingTitle,
-            closeLabel = strings.closeBtn,
-            onDismiss = { showInfoDialog = false }
-        ) {
-            Text(
-                text = strings.secondShapingDesc,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.text
-            )
-            Text(
-                text = "• ${strings.secondShapingStep1(loafCount, singleLoafGrams)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted
-            )
-            Text(
-                text = "• ${strings.secondShapingStep2}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted
-            )
-        }
-    }
-}
-
-@Composable
-private fun ColdProofChronometerCard(
-    strings: AppStrings,
-    fridgeStartTimestamp: Long,
-    fridgeElapsedMs: Long,
-    totalPrepMs: Long,
     onStartBaking: () -> Unit,
     onResetClick: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
     val eightHoursMs = 8 * 3_600_000L
     val twentyFourHoursMs = 24 * 3_600_000L
-    val progress = (fridgeElapsedMs.toFloat() / twentyFourHoursMs.toFloat()).coerceIn(0f, 1f)
+    val progress = if (inFridge) {
+        (fridgeElapsedMs.toFloat() / twentyFourHoursMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     var showInfoDialog by remember { mutableStateOf(false) }
 
     val (pillBg, pillFg, statusText) = when {
+        !inFridge ->
+            Triple(colors.surfaceWarm, colors.textMuted, strings.secondShapingTitle)
         fridgeElapsedMs < eightHoursMs ->
             Triple(colors.infoSoft, colors.info, strings.coldProofStatusUnder)
         fridgeElapsedMs <= twentyFourHoursMs ->
@@ -2043,77 +1941,105 @@ private fun ColdProofChronometerCard(
                 }
             }
 
-            Surface(shape = CircleShape, color = pillBg) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (inFridge) {
+                Surface(shape = CircleShape, color = pillBg) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AcUnit,
+                            contentDescription = null,
+                            tint = pillFg,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = statusText,
+                            color = pillFg,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+
+                Text(
+                    text = strings.coldProofElapsedLabel.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted
+                )
+                Text(
+                    text = TimeFormatting.formatHMS(fridgeElapsedMs),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = colors.text
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceWarm)
+                        .border(1.dp, colors.border, CircleShape)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progress)
+                            .clip(CircleShape)
+                            .background(pillFg)
+                    )
+                }
+
+                Button(
+                    onClick = onStartBaking,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.startBakingBtn,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                // Waiting in Banneton before putting in the fridge
+                Button(
+                    onClick = onPutInFridge,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AcUnit,
                         contentDescription = null,
-                        tint = pillFg,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(20.dp)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = statusText,
-                        color = pillFg,
-                        style = MaterialTheme.typography.labelSmall
+                        text = strings.putInFridgeBtn,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-
-            Text(
-                text = strings.coldProofElapsedLabel.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textMuted
-            )
-            Text(
-                text = TimeFormatting.formatHMS(fridgeElapsedMs),
-                style = MaterialTheme.typography.displayLarge,
-                color = colors.text
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceWarm)
-                    .border(1.dp, colors.border, CircleShape)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress)
-                        .clip(CircleShape)
-                        .background(pillFg)
-                )
-            }
-
-            Button(
-                onClick = onStartBaking,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.startBakingBtn,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
 
             HorizontalDivider(color = colors.border)
@@ -2141,15 +2067,33 @@ private fun ColdProofChronometerCard(
             onDismiss = { showInfoDialog = false }
         ) {
             Text(
+                text = strings.secondShapingDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.text
+            )
+            Text(
+                text = "• ${strings.secondShapingStep1(loafCount, singleLoafGrams)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted
+            )
+            Text(
+                text = "• ${strings.secondShapingStep2}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted
+            )
+            HorizontalDivider(color = colors.border)
+            Text(
                 text = strings.coldProofWindowLabel,
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.accent
             )
-            Text(
-                text = strings.coldProofStartedAt(TimeFormatting.formatClock(fridgeStartTimestamp)),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = colors.text
-            )
+            if (fridgeStartTimestamp != null) {
+                Text(
+                    text = strings.coldProofStartedAt(TimeFormatting.formatClock(fridgeStartTimestamp)),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.text
+                )
+            }
             Text(
                 text = strings.coldProofDesc,
                 style = MaterialTheme.typography.bodySmall,

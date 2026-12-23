@@ -92,7 +92,25 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.COLD_PROOF -> {
-            val fridgeStart = bake.fridgeStartTimestamp ?: nowMs
+            val fridgeStart = bake.fridgeStartTimestamp
+            if (fridgeStart == null || bake.status == TimerStatus.IDLE) {
+                return OngoingBakeSummary(
+                    isActive = true,
+                    isRunning = false,
+                    title = tr.ongoingTitle,
+                    subtitle = tr.ongoingSecondShapingSubtitle,
+                    elapsedMs = 0L,
+                    totalMs = 0L,
+                    usesChronometer = false,
+                    lang = lang,
+                    startTimestampMs = 0L,
+                    bakeId = bake.id,
+                    bakeName = bakeName,
+                    stageName = tr.secondShapingTitle,
+                    timerDisplayMs = 0L,
+                    isCountdown = false
+                )
+            }
             val elapsed = bake.fridgeElapsedMs(nowMs)
             return OngoingBakeSummary(
                 isActive = true,
@@ -108,25 +126,6 @@ fun buildOngoingBakeSummaryForBake(
                 bakeName = bakeName,
                 stageName = tr.coldProofTitle,
                 timerDisplayMs = elapsed,
-                isCountdown = false
-            )
-        }
-
-        BakeStage.SECOND_SHAPING -> {
-            return OngoingBakeSummary(
-                isActive = true,
-                isRunning = false,
-                title = tr.ongoingTitle,
-                subtitle = tr.ongoingSecondShapingSubtitle,
-                elapsedMs = 0L,
-                totalMs = 0L,
-                usesChronometer = false,
-                lang = lang,
-                startTimestampMs = 0L,
-                bakeId = bake.id,
-                bakeName = bakeName,
-                stageName = tr.secondShapingTitle,
-                timerDisplayMs = 0L,
                 isCountdown = false
             )
         }

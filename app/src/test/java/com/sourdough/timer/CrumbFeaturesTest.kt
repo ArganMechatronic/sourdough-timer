@@ -338,21 +338,23 @@ class CrumbFeaturesTest {
         assertEquals(14 * 60_000L, shape1.timerDisplayMs)
         assertEquals("Shaping", shape1.stageName)
 
-        // 3. SECOND_SHAPING: untimed manual stage in Banneton
-        val shape2 = buildOngoingBakeSummary(
+        // 3. COLD_PROOF (IDLE / in Banneton before entering fridge): untimed active stage
+        val bannetonIdle = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
-                bakeStage = BakeStage.SECOND_SHAPING,
+                bakeStage = BakeStage.COLD_PROOF,
+                fridgeStartTimestamp = null,
                 status = TimerStatus.IDLE
             ),
             t0
         )
-        assertTrue(shape2.isActive)
-        assertFalse(shape2.isRunning)
-        assertFalse(shape2.isCountdown)
-        assertEquals(0L, shape2.timerDisplayMs)
-        assertEquals(0L, shape2.totalMs)
-        assertEquals("Banneton", shape2.stageName)
+        assertTrue(bannetonIdle.isActive)
+        assertFalse(bannetonIdle.isRunning)
+        assertFalse(bannetonIdle.isCountdown)
+        assertEquals(0L, bannetonIdle.timerDisplayMs)
+        assertEquals(0L, bannetonIdle.totalMs)
+        assertEquals("Banneton", bannetonIdle.stageName)
+        assertEquals(BakeStage.COLD_PROOF, BakeStage.fromCode("second_shaping"))
 
         // 4. COLD_PROOF: count-up chronometer
         val coldProof = buildOngoingBakeSummary(

@@ -155,16 +155,17 @@ class NotificationAndReminderTest {
         assertFalse(firstShaping.usesChronometer)
         assertEquals(20 * 60_000L, firstShaping.totalMs)
 
-        val secondShaping = buildOngoingBakeSummary(
+        val bannetonWaiting = buildOngoingBakeSummary(
             SourdoughState(
                 lang = AppLanguage.EN,
-                bakeStage = BakeStage.SECOND_SHAPING,
+                bakeStage = BakeStage.COLD_PROOF,
+                fridgeStartTimestamp = null,
                 status = TimerStatus.IDLE
             ),
             base
         )
-        assertTrue(secondShaping.isActive)
-        assertFalse(secondShaping.isRunning)
+        assertTrue(bannetonWaiting.isActive)
+        assertFalse(bannetonWaiting.isRunning)
 
         val coldProof = buildOngoingBakeSummary(
             SourdoughState(

@@ -7,7 +7,6 @@ enum class BakeStage(val code: String) {
     PREPARATION("preparation"),
     BULK_FERMENTATION("bulk_fermentation"),
     FIRST_SHAPING("first_shaping"),
-    SECOND_SHAPING("second_shaping"),
     COLD_PROOF("cold_proof"),
     BAKING("baking"),
     COMPLETED("completed");
@@ -16,8 +15,7 @@ enum class BakeStage(val code: String) {
         fun fromCode(code: String?): BakeStage = when (code) {
             "bulk_fermentation" -> BULK_FERMENTATION
             "first_shaping" -> FIRST_SHAPING
-            "second_shaping" -> SECOND_SHAPING
-            "cold_proof" -> COLD_PROOF
+            "second_shaping", "cold_proof" -> COLD_PROOF
             "baking" -> BAKING
             "cooling", "completed" -> COMPLETED
             else -> PREPARATION
@@ -244,7 +242,7 @@ fun activeStageDurationMs(bake: BakeSession): Long {
         BakeStage.FIRST_SHAPING -> timings.firstShapingDurationMs
         BakeStage.BAKING -> timings.totalBakingDurationMs
         BakeStage.COMPLETED -> timings.coolingDurationMs
-        BakeStage.SECOND_SHAPING, BakeStage.COLD_PROOF -> 0L
+        BakeStage.COLD_PROOF -> 0L
     }
 }
 

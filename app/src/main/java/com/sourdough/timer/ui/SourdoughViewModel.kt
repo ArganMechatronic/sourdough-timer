@@ -346,7 +346,6 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 syncOngoingBakeNotification(updated, now)
             }
 
-            BakeStage.SECOND_SHAPING,
             BakeStage.COLD_PROOF -> Unit
         }
     }
@@ -733,7 +732,8 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     val stageElapsed = b.currentStageElapsedMs(now).coerceIn(0L, b.currentStageDurationMs())
                     b.copy(
                         accumulatedPrepMs = b.accumulatedPrepMs + stageElapsed,
-                        bakeStage = BakeStage.SECOND_SHAPING,
+                        bakeStage = BakeStage.COLD_PROOF,
+                        fridgeStartTimestamp = null,
                         status = TimerStatus.IDLE,
                         startTimestamp = null,
                         pausedElapsedMs = 0L,
@@ -750,7 +750,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun putInFridgeStartChronometer() {
         val activeBake = state.value.activeBake
-        if (activeBake.bakeStage != BakeStage.SECOND_SHAPING) return
+        if (activeBake.bakeStage != BakeStage.COLD_PROOF) return
         val now = System.currentTimeMillis()
         alarmScheduler.cancelBakeAlarms(activeBake.slot)
         if (activeBake.activeAlertId != null) AlarmPlaybackService.stop(app)
@@ -758,7 +758,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val updated = dataStore.updateState { s ->
                 s.updateBake(activeBake.id) { b ->
-                    if (b.bakeStage != BakeStage.SECOND_SHAPING) return@updateBake b
+                    if (b.bakeStage != BakeStage.COLD_PROOF) return@updateBake b
                     b.copy(
                         bakeStage = BakeStage.COLD_PROOF,
                         fridgeStartTimestamp = now,
