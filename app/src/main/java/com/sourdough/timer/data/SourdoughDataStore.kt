@@ -44,6 +44,7 @@ class SourdoughDataStore(private val context: Context) {
         val FEED_REMINDER_HOUR = intPreferencesKey("feed_reminder_hour")
         val FEED_REMINDER_MINUTE = intPreferencesKey("feed_reminder_minute")
         val BAKES_ENCODED = stringPreferencesKey("bakes_encoded")
+        val BAKE_EXTRAS_ENCODED = stringPreferencesKey("bake_extras_encoded")
         val ACTIVE_BAKE_ID = stringPreferencesKey("active_bake_id")
         val ALARM_RINGTONE_URI = stringPreferencesKey("alarm_ringtone_uri")
         val ALARM_RINGTONE_TITLE = stringPreferencesKey("alarm_ringtone_title")
@@ -65,6 +66,11 @@ class SourdoughDataStore(private val context: Context) {
         }
         return updated
     }
+
+    suspend fun updateBakeExtras(
+        bakeId: String,
+        transform: (BakeSession) -> BakeSession
+    ): SourdoughState = updateState { state -> state.updateBake(bakeId, transform) }
 
     private fun mapPreferencesToState(prefs: Preferences): SourdoughState {
         return mapValuesToState(
@@ -91,6 +97,7 @@ class SourdoughDataStore(private val context: Context) {
             feedReminderHour = prefs[Keys.FEED_REMINDER_HOUR],
             feedReminderMinute = prefs[Keys.FEED_REMINDER_MINUTE],
             bakesEncoded = prefs[Keys.BAKES_ENCODED],
+            bakeExtrasEncoded = prefs[Keys.BAKE_EXTRAS_ENCODED],
             activeBakeId = prefs[Keys.ACTIVE_BAKE_ID],
             alarmRingtoneUri = prefs[Keys.ALARM_RINGTONE_URI],
             alarmRingtoneTitle = prefs[Keys.ALARM_RINGTONE_TITLE],
@@ -141,6 +148,7 @@ class SourdoughDataStore(private val context: Context) {
         prefs[Keys.FEED_REMINDER_HOUR] = state.feedReminderHour.coerceIn(0, 23)
         prefs[Keys.FEED_REMINDER_MINUTE] = state.feedReminderMinute.coerceIn(0, 59)
         prefs[Keys.BAKES_ENCODED] = BakeSessionCodec.encode(state.safeBakes)
+        prefs[Keys.BAKE_EXTRAS_ENCODED] = BakeExtrasCodec.encode(state.safeBakes)
         prefs[Keys.ACTIVE_BAKE_ID] = active.id
         if (!state.alarmRingtoneUri.isNullOrBlank()) {
             prefs[Keys.ALARM_RINGTONE_URI] = state.alarmRingtoneUri
@@ -183,10 +191,11 @@ class SourdoughDataStore(private val context: Context) {
             activeBakeId: String? = null,
             alarmRingtoneUri: String? = null,
             alarmRingtoneTitle: String? = null,
-            serverBaseUrl: String? = null
+            serverBaseUrl: String? = null,
+            bakeExtrasEncoded: String? = null
         ): SourdoughState {
             val decodedBakes = BakeSessionCodec.decode(bakesEncoded)
-            val resolvedBakes = if (decodedBakes.isNotEmpty()) {
+            val baseBakes = if (decodedBakes.isNotEmpty()) {
                 decodedBakes
             } else {
                 val (resolvedFlour, resolvedLoaves) = resolveFlourAndLoaves(
@@ -218,6 +227,7 @@ class SourdoughDataStore(private val context: Context) {
                     )
                 )
             }
+            val resolvedBakes = BakeExtrasCodec.hydrate(baseBakes, bakeExtrasEncoded)
             val resolvedActiveId = if (activeBakeId != null && resolvedBakes.any { it.id == activeBakeId }) {
                 activeBakeId
             } else {

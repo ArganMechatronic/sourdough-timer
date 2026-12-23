@@ -22,7 +22,16 @@ data class BakeSession(
     val activeAlertId: Int? = null,
     val serverUuid: String = "",
     val syncStatus: BakeSyncStatus = BakeSyncStatus.IDLE,
-    val lastSyncError: String? = null
+    val lastSyncError: String? = null,
+    val flourMix: FlourMixConfig = FlourMixConfig.DEFAULT,
+    val localPhotoPath: String? = null,
+    val photoSynced: Boolean = false,
+    val completedFoldCount: Int = 0,
+    val autolyseActualMinutes: Int = 0,
+    val bulkActualMinutes: Int = 0,
+    val coldProofActualMinutes: Int = 0,
+    val bakeActualMinutes: Int = 0,
+    val coolingActualMinutes: Int = 0
 ) {
     val scale: Int get() = if (loafCount >= 2) 2 else 1
 
@@ -68,12 +77,21 @@ data class BakeSession(
         activeAlertId = null,
         serverUuid = UUID.randomUUID().toString(),
         syncStatus = BakeSyncStatus.IDLE,
-        lastSyncError = null
+        lastSyncError = null,
+        localPhotoPath = null,
+        photoSynced = false,
+        completedFoldCount = 0,
+        autolyseActualMinutes = 0,
+        bulkActualMinutes = 0,
+        coldProofActualMinutes = 0,
+        bakeActualMinutes = 0,
+        coolingActualMinutes = 0
     )
 
     fun currentTimings(): ScaledTimings = ScalingCalculator.timings(flourGrams, loafCount)
 
-    fun currentIngredients(): ScaledIngredients = ScalingCalculator.ingredients(flourGrams, loafCount)
+    fun currentIngredients(): ScaledIngredients =
+        ScalingCalculator.ingredients(flourGrams, loafCount, flourMix)
 
     fun scaledBulkSteps(): List<FermentationStep> =
         ScalingCalculator.scaledBulkSteps(flourGrams, loafCount)
@@ -301,6 +319,157 @@ object BakeSessionCodec {
         .replace(",", "%2C")
 
     private fun unescape(value: String): String = value
+        .replace("%2C", ",")
+        .replace("%0D", "\r")
+        .replace("%0A", "\n")
+        .replace("%09", "\t")
+        .replace("%25", "%")
+}
+
+/**
+ * Pure-Kotlin codec storing per-bake v3 extras ([FlourMixConfig], loaf photo metadata,
+ * and stage telemetry) under [Keys.BAKE_EXTRAS_ENCODED] so [BakeSessionCodec] preserves
+ * its 20-field wire contract.
+ */
+object BakeExtrasCodec {
+
+    private const val RECORD_SEP = "\n"
+    private const val FIELD_SEP = "\t"
+    private const val LIST_SEP = ","
+    private const val PAIR_SEP = ":"
+
+    private data class DecodedExtras(
+        val flourMix: FlourMixConfig,
+        val localPhotoPath: String?,
+        val photoSynced: Boolean,
+        val completedFoldCount: Int,
+        val autolyseActualMinutes: Int,
+        val bulkActualMinutes: Int,
+        val coldProofActualMinutes: Int,
+        val bakeActualMinutes: Int,
+        val coolingActualMinutes: Int
+    )
+
+    fun encode(bakes: List<BakeSession>): String {
+        return bakes.joinToString(RECORD_SEP) { b ->
+            val mix = b.flourMix.normalized()
+            val seedsEncoded = mix.seeds.joinToString(LIST_SEP) { seed ->
+                "${escape(seed.sku)}$PAIR_SEP${seed.bakerPct}"
+            }
+            listOf(
+                escape(b.id),
+                escape(mix.presetId),
+                mix.whiteWheatPct.toString(),
+                mix.wholemealPct.toString(),
+                mix.ryePct.toString(),
+                mix.hydrationPct.toString(),
+                mix.basePresetHydrationPct.toString(),
+                if (mix.hydrationCustomized) "1" else "0",
+                seedsEncoded,
+                escape(b.localPhotoPath.orEmpty()),
+                if (b.photoSynced) "1" else "0",
+                b.completedFoldCount.coerceAtLeast(0).toString(),
+                b.autolyseActualMinutes.coerceAtLeast(0).toString(),
+                b.bulkActualMinutes.coerceAtLeast(0).toString(),
+                b.coldProofActualMinutes.coerceAtLeast(0).toString(),
+                b.bakeActualMinutes.coerceAtLeast(0).toString(),
+                b.coolingActualMinutes.coerceAtLeast(0).toString()
+            ).joinToString(FIELD_SEP)
+        }
+    }
+
+    fun hydrate(bakes: List<BakeSession>, raw: String?): List<BakeSession> {
+        if (raw.isNullOrBlank() || bakes.isEmpty()) return bakes
+        val extrasById = decodeMap(raw)
+        if (extrasById.isEmpty()) return bakes
+        return bakes.map { bake ->
+            val extras = extrasById[bake.id] ?: return@map bake
+            bake.copy(
+                flourMix = extras.flourMix,
+                localPhotoPath = extras.localPhotoPath,
+                photoSynced = extras.photoSynced,
+                completedFoldCount = extras.completedFoldCount,
+                autolyseActualMinutes = extras.autolyseActualMinutes,
+                bulkActualMinutes = extras.bulkActualMinutes,
+                coldProofActualMinutes = extras.coldProofActualMinutes,
+                bakeActualMinutes = extras.bakeActualMinutes,
+                coolingActualMinutes = extras.coolingActualMinutes
+            )
+        }
+    }
+
+    private fun decodeMap(raw: String): Map<String, DecodedExtras> {
+        val result = LinkedHashMap<String, DecodedExtras>()
+        for (line in raw.split(RECORD_SEP)) {
+            if (line.isBlank()) continue
+            val parts = line.split(FIELD_SEP)
+            if (parts.size < 17) continue
+            val id = unescape(parts[0])
+            if (id.isBlank()) continue
+
+            val presetId = unescape(parts[1]).ifBlank { FlourMixPreset.CLASSIC_COUNTRY.id }
+            val whitePct = parts[2].toIntOrNull() ?: FlourMixPreset.CLASSIC_COUNTRY.whiteWheatPct
+            val wholePct = parts[3].toIntOrNull() ?: FlourMixPreset.CLASSIC_COUNTRY.wholemealPct
+            val ryePct = parts[4].toIntOrNull() ?: FlourMixPreset.CLASSIC_COUNTRY.ryePct
+            val hydrationPct = parts[5].toDoubleOrNull() ?: FlourMixPreset.CLASSIC_COUNTRY.defaultHydrationPct
+            val baseHydrationPct = parts[6].toDoubleOrNull() ?: hydrationPct
+            val hydrationCustomized = parts[7] == "1"
+            val seeds = if (parts[8].isBlank()) {
+                emptyList()
+            } else {
+                parts[8].split(LIST_SEP).mapNotNull { entry ->
+                    val kv = entry.split(PAIR_SEP)
+                    if (kv.size != 2) return@mapNotNull null
+                    val sku = unescape(kv[0])
+                    val pct = kv[1].toIntOrNull() ?: return@mapNotNull null
+                    SeedAddition(sku = sku, bakerPct = pct)
+                }
+            }
+            val mix = FlourMixConfig(
+                presetId = presetId,
+                whiteWheatPct = whitePct,
+                wholemealPct = wholePct,
+                ryePct = ryePct,
+                seeds = seeds,
+                hydrationPct = hydrationPct,
+                basePresetHydrationPct = baseHydrationPct,
+                hydrationCustomized = hydrationCustomized
+            ).normalized()
+
+            val localPhotoPath = unescape(parts[9]).takeIf { it.isNotBlank() }
+            val photoSynced = parts[10] == "1"
+            val completedFoldCount = parts[11].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val autolyseMin = parts[12].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val bulkMin = parts[13].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val coldProofMin = parts[14].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val bakeMin = parts[15].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val coolingMin = parts[16].toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+            result[id] = DecodedExtras(
+                flourMix = mix,
+                localPhotoPath = localPhotoPath,
+                photoSynced = photoSynced,
+                completedFoldCount = completedFoldCount,
+                autolyseActualMinutes = autolyseMin,
+                bulkActualMinutes = bulkMin,
+                coldProofActualMinutes = coldProofMin,
+                bakeActualMinutes = bakeMin,
+                coolingActualMinutes = coolingMin
+            )
+        }
+        return result
+    }
+
+    private fun escape(value: String): String = value
+        .replace("%", "%25")
+        .replace("\t", "%09")
+        .replace("\n", "%0A")
+        .replace("\r", "%0D")
+        .replace(",", "%2C")
+        .replace(":", "%3A")
+
+    private fun unescape(value: String): String = value
+        .replace("%3A", ":")
         .replace("%2C", ",")
         .replace("%0D", "\r")
         .replace("%0A", "\n")

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
@@ -96,6 +97,7 @@ fun AppHeader(
     onCheckServerHealth: (String?) -> Unit,
     onSaveServerUrl: (String) -> Unit,
     onSyncAllBakes: () -> Unit,
+    onOpenStats: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -108,6 +110,20 @@ fun AppHeader(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
     ) {
+        IconButton(
+            onClick = onOpenStats,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(40.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.BarChart,
+                contentDescription = strings.extras.statsTitle,
+                tint = colors.textMuted,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
         Image(
             painter = painterResource(
                 id = if (christmasMode) R.drawable.ic_brand_emblem_christmas else R.drawable.ic_brand_emblem

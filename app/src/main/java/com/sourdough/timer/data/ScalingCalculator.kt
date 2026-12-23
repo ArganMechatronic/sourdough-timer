@@ -3,6 +3,12 @@ package com.sourdough.timer.data
 import java.util.Locale
 import kotlin.math.roundToInt
 
+data class ScaledSeedItem(
+    val sku: String,
+    val bakerPct: Int,
+    val grams: Int
+)
+
 data class ScaledIngredients(
     val flourGrams: Int,
     val loafCount: Int,
@@ -20,7 +26,11 @@ data class ScaledIngredients(
     val morningWaterGrams: Int,
     val morningFlourGrams: Int,
     val totalDoughWeightGrams: Int,
-    val singleLoafDoughWeightGrams: Int
+    val singleLoafDoughWeightGrams: Int,
+    val flourMix: FlourMixConfig = FlourMixConfig.DEFAULT,
+    val seedItems: List<ScaledSeedItem> = emptyList(),
+    val totalSeedGrams: Int = 0,
+    val hydrationPct: Double = flourMix.hydrationPct
 )
 
 data class ScaledTimings(
@@ -102,18 +112,51 @@ object ScalingCalculator {
     fun clampLoafCount(loafCount: Int): Int =
         loafCount.coerceIn(MIN_LOAF_COUNT, MAX_LOAF_COUNT)
 
-    fun ingredients(flourGrams: Int, loafCount: Int = DEFAULT_LOAF_COUNT): ScaledIngredients {
+    fun ingredients(flourGrams: Int, loafCount: Int = DEFAULT_LOAF_COUNT): ScaledIngredients =
+        ingredients(flourGrams, loafCount, FlourMixConfig.DEFAULT)
+
+    fun ingredients(
+        flourGrams: Int,
+        loafCount: Int,
+        flourMix: FlourMixConfig
+    ): ScaledIngredients {
         val clampedFlour = clampFlourGrams(flourGrams)
         val clampedLoaves = clampLoafCount(loafCount)
+        val mix = flourMix.normalized()
         val scaleFactor = clampedFlour / 500.0
 
-        val whiteWheat = (230.0 * scaleFactor).roundToInt()
-        val wholemeal = (230.0 * scaleFactor).roundToInt()
-        val rye = (clampedFlour - whiteWheat - wholemeal).coerceAtLeast(0)
+        val whiteWheat: Int
+        val wholemeal: Int
+        val rye: Int
+        if (mix.isClassicCountryRatio()) {
+            whiteWheat = (230.0 * scaleFactor).roundToInt()
+            wholemeal = (230.0 * scaleFactor).roundToInt()
+            rye = (clampedFlour - whiteWheat - wholemeal).coerceAtLeast(0)
+        } else {
+            wholemeal = (clampedFlour * mix.wholemealPct / 100.0).roundToInt().coerceIn(0, clampedFlour)
+            rye = (clampedFlour * mix.ryePct / 100.0).roundToInt().coerceIn(0, clampedFlour - wholemeal)
+            whiteWheat = (clampedFlour - wholemeal - rye).coerceAtLeast(0)
+        }
 
-        val waterMin = (350.0 * scaleFactor).roundToInt()
-        val waterMax = (370.0 * scaleFactor).roundToInt()
-        val waterNominal = (360.0 * scaleFactor).roundToInt()
+        val seedItems = mix.seeds.mapNotNull { seed ->
+            val grams = (clampedFlour * seed.bakerPct / 100.0).roundToInt()
+            if (grams > 0) ScaledSeedItem(sku = seed.sku, bakerPct = seed.bakerPct, grams = grams) else null
+        }
+        val totalSeedGrams = seedItems.sumOf { it.grams }
+
+        val waterNominal: Int
+        val waterMin: Int
+        val waterMax: Int
+        if (mix.hydrationPct == 72.0) {
+            waterMin = (350.0 * scaleFactor).roundToInt()
+            waterMax = (370.0 * scaleFactor).roundToInt()
+            waterNominal = (360.0 * scaleFactor).roundToInt()
+        } else {
+            waterNominal = (clampedFlour * mix.hydrationPct / 100.0).roundToInt()
+            waterMin = (clampedFlour * ((mix.hydrationPct - 2.0).coerceAtLeast(40.0)) / 100.0).roundToInt()
+            waterMax = (clampedFlour * ((mix.hydrationPct + 2.0).coerceAtMost(120.0)) / 100.0).roundToInt()
+        }
+
         val salt = (11.0 * scaleFactor).roundToInt()
         val activeStarter = (100.0 * scaleFactor).roundToInt()
 
@@ -122,7 +165,7 @@ object ScalingCalculator {
         val morningWater = (50.0 * scaleFactor).roundToInt()
         val morningFlour = (50.0 * scaleFactor).roundToInt()
 
-        val totalDoughWeight = (971.0 * scaleFactor).roundToInt()
+        val totalDoughWeight = clampedFlour + waterNominal + salt + activeStarter + totalSeedGrams
         val singleLoafDoughWeight = (totalDoughWeight.toDouble() / clampedLoaves).roundToInt()
 
         return ScaledIngredients(
@@ -142,9 +185,96 @@ object ScalingCalculator {
             morningWaterGrams = morningWater,
             morningFlourGrams = morningFlour,
             totalDoughWeightGrams = totalDoughWeight,
-            singleLoafDoughWeightGrams = singleLoafDoughWeight
+            singleLoafDoughWeightGrams = singleLoafDoughWeight,
+            flourMix = mix,
+            seedItems = seedItems,
+            totalSeedGrams = totalSeedGrams,
+            hydrationPct = mix.hydrationPct
         )
     }
+
+    fun buildIngredientPayloads(
+        flourGrams: Int,
+        loafCount: Int,
+        flourMix: FlourMixConfig
+    ): List<BakeIngredientPayload> {
+        val ing = ingredients(flourGrams, loafCount, flourMix)
+        val mix = ing.flourMix
+        val totalFlour = ing.flourGrams.coerceAtLeast(1).toDouble()
+        val result = mutableListOf<BakeIngredientPayload>()
+
+        if (ing.whiteWheatGrams > 0) {
+            val pct = round2(ing.whiteWheatGrams * 100.0 / totalFlour)
+            result += BakeIngredientPayload(
+                sku = IngredientSkus.FLOUR_WHEAT_WHITE,
+                category = "flour",
+                name = "White Wheat Flour",
+                grams = ing.whiteWheatGrams.toDouble(),
+                bakersPct = pct,
+                flourSharePct = mix.whiteWheatPct.toDouble()
+            )
+        }
+        if (ing.wholemealGrams > 0) {
+            val pct = round2(ing.wholemealGrams * 100.0 / totalFlour)
+            result += BakeIngredientPayload(
+                sku = IngredientSkus.FLOUR_WHEAT_WHOLEMEAL,
+                category = "flour",
+                name = "Wholemeal Wheat Flour",
+                grams = ing.wholemealGrams.toDouble(),
+                bakersPct = pct,
+                flourSharePct = mix.wholemealPct.toDouble()
+            )
+        }
+        if (ing.ryeGrams > 0) {
+            val pct = round2(ing.ryeGrams * 100.0 / totalFlour)
+            result += BakeIngredientPayload(
+                sku = IngredientSkus.FLOUR_RYE_DARK,
+                category = "flour",
+                name = "Dark Rye Flour",
+                grams = ing.ryeGrams.toDouble(),
+                bakersPct = pct,
+                flourSharePct = mix.ryePct.toDouble()
+            )
+        }
+        for (seed in ing.seedItems) {
+            val seedType = SeedType.fromSku(seed.sku) ?: continue
+            result += BakeIngredientPayload(
+                sku = seed.sku,
+                category = "seed",
+                name = seedType.nameEn,
+                grams = seed.grams.toDouble(),
+                bakersPct = round2(seed.bakerPct.toDouble()),
+                flourSharePct = null
+            )
+        }
+        result += BakeIngredientPayload(
+            sku = IngredientSkus.WATER_ROOM,
+            category = "liquid",
+            name = "Water",
+            grams = ing.waterNominalGrams.toDouble(),
+            bakersPct = round2(ing.hydrationPct),
+            flourSharePct = null
+        )
+        result += BakeIngredientPayload(
+            sku = IngredientSkus.SALT_FINE,
+            category = "salt",
+            name = "Fine Salt",
+            grams = ing.saltGrams.toDouble(),
+            bakersPct = round2(ing.saltGrams * 100.0 / totalFlour),
+            flourSharePct = null
+        )
+        result += BakeIngredientPayload(
+            sku = IngredientSkus.STARTER_LEVAIN,
+            category = "starter",
+            name = "Active Sourdough Starter",
+            grams = ing.activeStarterGrams.toDouble(),
+            bakersPct = round2(ing.activeStarterGrams * 100.0 / totalFlour),
+            flourSharePct = null
+        )
+        return result
+    }
+
+    private fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
 
     fun timings(flourGrams: Int, loafCount: Int = DEFAULT_LOAF_COUNT): ScaledTimings {
         val clampedFlour = clampFlourGrams(flourGrams)
@@ -226,9 +356,46 @@ object ScalingCalculator {
         flourGrams: Int,
         loafCount: Int,
         lang: AppLanguage
+    ): List<ScaledIngredientDisplay> = scaledIngredientsList(
+        flourGrams = flourGrams,
+        loafCount = loafCount,
+        lang = lang,
+        flourMix = FlourMixConfig.DEFAULT
+    )
+
+    fun scaledIngredientsList(
+        flourGrams: Int,
+        loafCount: Int,
+        lang: AppLanguage,
+        flourMix: FlourMixConfig
     ): List<ScaledIngredientDisplay> {
-        val ing = ingredients(flourGrams, loafCount)
-        return listOf(
+        val ing = ingredients(flourGrams, loafCount, flourMix)
+        val mix = ing.flourMix
+        val flourDetail = if (lang == AppLanguage.FR) {
+            val parts = buildList {
+                if (ing.whiteWheatGrams > 0) add("${ing.whiteWheatGrams}g blé blanche (${mix.whiteWheatPct}%)")
+                if (ing.wholemealGrams > 0) add("${ing.wholemealGrams}g complète (${mix.wholemealPct}%)")
+                if (ing.ryeGrams > 0) add("${ing.ryeGrams}g seigle (${mix.ryePct}%)")
+            }
+            if (mix.isClassicCountryRatio()) {
+                "Recommandé : ${ing.whiteWheatGrams}g blé blanche, ${ing.wholemealGrams}g complète ou grand épeautre, ${ing.ryeGrams}g seigle"
+            } else {
+                parts.joinToString(", ")
+            }
+        } else {
+            val parts = buildList {
+                if (ing.whiteWheatGrams > 0) add("${ing.whiteWheatGrams}g white wheat (${mix.whiteWheatPct}%)")
+                if (ing.wholemealGrams > 0) add("${ing.wholemealGrams}g wholemeal (${mix.wholemealPct}%)")
+                if (ing.ryeGrams > 0) add("${ing.ryeGrams}g rye (${mix.ryePct}%)")
+            }
+            if (mix.isClassicCountryRatio()) {
+                "Recommended: ${ing.whiteWheatGrams}g white wheat, ${ing.wholemealGrams}g wholemeal or spelt, ${ing.ryeGrams}g rye"
+            } else {
+                parts.joinToString(", ")
+            }
+        }
+
+        val items = mutableListOf(
             ScaledIngredientDisplay(
                 id = "flour",
                 title = if (lang == AppLanguage.FR) {
@@ -236,12 +403,31 @@ object ScalingCalculator {
                 } else {
                     "${ing.flourGrams}g flour"
                 },
-                detail = if (lang == AppLanguage.FR) {
-                    "Recommandé : ${ing.whiteWheatGrams}g blé blanche, ${ing.wholemealGrams}g complète ou grand épeautre, ${ing.ryeGrams}g seigle"
+                detail = flourDetail
+            )
+        )
+
+        if (ing.totalSeedGrams > 0) {
+            val seedBreakdown = ing.seedItems.joinToString(", ") { item ->
+                val label = SeedType.fromSku(item.sku)?.label(lang) ?: item.sku
+                "${item.grams}g $label"
+            }
+            items += ScaledIngredientDisplay(
+                id = "seeds",
+                title = if (lang == AppLanguage.FR) {
+                    "${ing.totalSeedGrams}g de graines"
                 } else {
-                    "Recommended: ${ing.whiteWheatGrams}g white wheat, ${ing.wholemealGrams}g wholemeal or spelt, ${ing.ryeGrams}g rye"
+                    "${ing.totalSeedGrams}g seeds"
+                },
+                detail = if (lang == AppLanguage.FR) {
+                    "$seedBreakdown — tremper 1:1 dans de l'eau tiède avant d'incorporer"
+                } else {
+                    "$seedBreakdown — soak 1:1 in warm water before folding in"
                 }
-            ),
+            )
+        }
+
+        items += listOf(
             ScaledIngredientDisplay(
                 id = "water",
                 title = if (lang == AppLanguage.FR) {
@@ -250,9 +436,9 @@ object ScalingCalculator {
                     "${ing.waterMinGrams} to ${ing.waterMaxGrams}g water"
                 },
                 detail = if (lang == AppLanguage.FR) {
-                    "À température ambiante (base ${ing.waterNominalGrams}g)"
+                    "À température ambiante (base ${ing.waterNominalGrams}g • ${formatHydrationLabel(ing.hydrationPct)}%)"
                 } else {
-                    "Room temperature (baseline ${ing.waterNominalGrams}g)"
+                    "Room temperature (baseline ${ing.waterNominalGrams}g • ${formatHydrationLabel(ing.hydrationPct)}%)"
                 }
             ),
             ScaledIngredientDisplay(
@@ -278,14 +464,36 @@ object ScalingCalculator {
                 }
             )
         )
+        return items
+    }
+
+    private fun formatHydrationLabel(hydrationPct: Double): String {
+        val rounded = (hydrationPct * 10.0).roundToInt() / 10.0
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.1f", rounded)
+        }
     }
 
     fun scaledRecipeSteps(
         flourGrams: Int,
         loafCount: Int,
         lang: AppLanguage
+    ): List<RecipeStep> = scaledRecipeSteps(
+        flourGrams = flourGrams,
+        loafCount = loafCount,
+        lang = lang,
+        flourMix = FlourMixConfig.DEFAULT
+    )
+
+    fun scaledRecipeSteps(
+        flourGrams: Int,
+        loafCount: Int,
+        lang: AppLanguage,
+        flourMix: FlourMixConfig
     ): List<RecipeStep> {
-        val ing = ingredients(flourGrams, loafCount)
+        val ing = ingredients(flourGrams, loafCount, flourMix)
         val tm = timings(flourGrams, loafCount)
         val bulkLabel = formatDurationCompact(tm.bulkMinutes)
         val foldIntervalMin = (tm.bulkMinutes / (BULK_FOLD_COUNT + 1).toDouble()).roundToInt()
@@ -308,6 +516,17 @@ object ScalingCalculator {
         }
         val multiLoafBakeEn = if (ing.loafCount > 1) {
             " For ${ing.loafCount} loaves (~${ing.singleLoafDoughWeightGrams}g each), bake sequentially or side-by-side in separate Dutch ovens."
+        } else {
+            ""
+        }
+
+        val seedNoteFr = if (ing.totalSeedGrams > 0) {
+            " Incorporez les ${ing.totalSeedGrams}g de graines préalablement trempées (1:1 eau tiède) lors du 2e rabat ou par lamination."
+        } else {
+            ""
+        }
+        val seedNoteEn = if (ing.totalSeedGrams > 0) {
+            " Fold or laminate in the ${ing.totalSeedGrams}g of pre-soaked seeds (1:1 warm water) during the 2nd fold."
         } else {
             ""
         }
@@ -339,8 +558,8 @@ object ScalingCalculator {
                 highlight = true,
                 titleFr = "Fermentation et rabats ($bulkLabel)",
                 titleEn = "Bulk fermentation & folds ($bulkLabel)",
-                bodyFr = "Laissez fermenter $bulkLabel. Effectuez 6 séries de rabats environ toutes les $foldIntervalMin min pour renforcer le gluten jusqu'à la fin de fermentation.",
-                bodyEn = "Let bulk ferment for $bulkLabel. Perform 6 sets of stretch & folds roughly every $foldIntervalMin min to build gluten strength until bulk fermentation completes."
+                bodyFr = "Laissez fermenter $bulkLabel. Effectuez 6 séries de rabats environ toutes les $foldIntervalMin min pour renforcer le gluten jusqu'à la fin de fermentation.$seedNoteFr",
+                bodyEn = "Let bulk ferment for $bulkLabel. Perform 6 sets of stretch & folds roughly every $foldIntervalMin min to build gluten strength until bulk fermentation completes.$seedNoteEn"
             ),
             RecipeStep(
                 num = 5,

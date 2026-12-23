@@ -24,6 +24,17 @@ enum class BakeSyncStatus(val code: String) {
     }
 }
 
+data class BakeIngredientPayload(
+    val sku: String,
+    val category: String,
+    val name: String,
+    val grams: Double,
+    val bakersPct: Double,
+    val flourSharePct: Double? = null,
+    val brandOrOrigin: String = "",
+    val lotOrSkuNote: String = ""
+)
+
 data class BakeSyncPayload(
     val bakeUuid: String,
     val breadCooked: String,
@@ -42,7 +53,23 @@ data class BakeSyncPayload(
     val pausedElapsedMs: Long = 0L,
     val checkedSteps: List<Int> = emptyList(),
     val checkedIngredients: List<String> = emptyList(),
-    val notes: String = ""
+    val notes: String = "",
+    val presetId: String = FlourMixPreset.CLASSIC_COUNTRY.id,
+    val hydrationPct: Double = 72.0,
+    val waterGrams: Int = 360,
+    val saltGrams: Int = 11,
+    val starterGrams: Int = 100,
+    val totalSeedGrams: Int = 0,
+    val foldCount: Int = BULK_FOLD_COUNT,
+    val completedFoldCount: Int = 0,
+    val autolyseMinutes: Int = 0,
+    val bulkMinutes: Int = 300,
+    val coldProofMinutes: Int = 0,
+    val bakeMinutes: Int = 50,
+    val coolingMinutes: Int = 60,
+    val ambientTempC: Double? = null,
+    val outcome: String = "unknown",
+    val ingredients: List<BakeIngredientPayload> = emptyList()
 )
 
 data class PersistedBakeRecord(
@@ -66,7 +93,94 @@ data class PersistedBakeRecord(
     val checkedSteps: List<Int> = emptyList(),
     val checkedIngredients: List<String> = emptyList(),
     val notes: String = "",
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    val presetId: String = FlourMixPreset.CLASSIC_COUNTRY.id,
+    val hydrationPct: Double = 72.0,
+    val waterGrams: Int = 360,
+    val saltGrams: Int = 11,
+    val starterGrams: Int = 100,
+    val totalSeedGrams: Int = 0,
+    val foldCount: Int = BULK_FOLD_COUNT,
+    val completedFoldCount: Int = 0,
+    val autolyseMinutes: Int = 0,
+    val bulkMinutes: Int = 300,
+    val coldProofMinutes: Int = 0,
+    val bakeMinutes: Int = 50,
+    val coolingMinutes: Int = 60,
+    val ambientTempC: Double? = null,
+    val outcome: String = "unknown",
+    val ingredients: List<BakeIngredientPayload> = emptyList(),
+    val photoCount: Int = 0,
+    val primaryPhotoUrl: String? = null
+)
+
+data class UploadedPhotoRecord(
+    val id: Int,
+    val photoUuid: String,
+    val bakeUuid: String,
+    val mimeType: String,
+    val fileSizeBytes: Int,
+    val sha256Hex: String,
+    val widthPx: Int? = null,
+    val heightPx: Int? = null,
+    val caption: String = "",
+    val isPrimary: Boolean = true,
+    val url: String = "",
+    val createdAt: String = ""
+)
+
+data class FlourMixTotals(
+    val whiteWheatGrams: Double = 0.0,
+    val wholemealGrams: Double = 0.0,
+    val ryeGrams: Double = 0.0,
+    val speltGrams: Double = 0.0,
+    val seedGrams: Double = 0.0
+)
+
+data class PresetStat(
+    val presetId: String,
+    val bakeCount: Int,
+    val totalFlourGrams: Int
+)
+
+data class SeedStat(
+    val sku: String,
+    val nameEn: String,
+    val nameFr: String,
+    val totalGrams: Double,
+    val bakeCount: Int
+)
+
+data class RecentBakeStat(
+    val bakeUuid: String,
+    val breadCooked: String,
+    val cookedDate: String,
+    val flourGrams: Int,
+    val weightGrams: Int,
+    val hydrationPct: Double,
+    val loafCount: Int,
+    val prepTimeMinutes: Int,
+    val presetId: String,
+    val bakeStage: String,
+    val hasPhoto: Boolean,
+    val primaryPhotoUrl: String? = null
+)
+
+data class BakeStatsResponse(
+    val totalBakes: Int,
+    val completedBakes: Int,
+    val activeBakes: Int,
+    val totalLoaves: Int,
+    val totalFlourGrams: Int,
+    val totalDoughWeightGrams: Int,
+    val avgFlourGrams: Double,
+    val avgHydrationPct: Double,
+    val avgPrepTimeMinutes: Double,
+    val totalPhotos: Int,
+    val flourMixTotals: FlourMixTotals,
+    val presetBreakdown: List<PresetStat>,
+    val seedBreakdown: List<SeedStat>,
+    val recentSeries: List<RecentBakeStat>
 )
 
 data class BatchSyncResponse(
@@ -122,11 +236,67 @@ object BakeSyncFormatter {
         nowMs: Long = System.currentTimeMillis()
     ): BakeSyncPayload {
         val ingredients = bake.currentIngredients()
+        val timings = bake.currentTimings()
         val bakeUuid = bake.serverUuid.trim().ifEmpty { UUID.randomUUID().toString() }
         val breadName = bake.name.trim().ifEmpty {
             defaultBreadCookedName(bake.flourGrams, lang)
         }
         val prepMinutes = (bake.totalBakePrepMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+
+        val liveFoldCount = if (bake.completedFoldCount > 0) {
+            bake.completedFoldCount
+        } else if (bake.bakeStage == BakeStage.BULK_FERMENTATION) {
+            bake.checkedIds.count { it in 1..BULK_FOLD_COUNT }
+        } else {
+            0
+        }
+
+        val autolyseMin = if (bake.autolyseActualMinutes > 0) {
+            bake.autolyseActualMinutes
+        } else if (bake.bakeStage == BakeStage.PREPARATION) {
+            (bake.currentStageElapsedMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+        val bulkMin = if (bake.bulkActualMinutes > 0) {
+            bake.bulkActualMinutes
+        } else if (bake.bakeStage == BakeStage.BULK_FERMENTATION) {
+            (bake.currentStageElapsedMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+        val coldProofMin = if (bake.coldProofActualMinutes > 0) {
+            bake.coldProofActualMinutes
+        } else if (bake.bakeStage == BakeStage.COLD_PROOF) {
+            (bake.fridgeElapsedMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+        val bakeMin = if (bake.bakeActualMinutes > 0) {
+            bake.bakeActualMinutes
+        } else if (bake.bakeStage == BakeStage.BAKING) {
+            (bake.currentStageElapsedMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+        val coolingMin = if (bake.coolingActualMinutes > 0) {
+            bake.coolingActualMinutes
+        } else if (bake.bakeStage == BakeStage.COMPLETED) {
+            (bake.currentStageElapsedMs(nowMs) / 60_000L).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+
+        val ingredientPayloads = ScalingCalculator.buildIngredientPayloads(
+            flourGrams = bake.flourGrams,
+            loafCount = bake.loafCount,
+            flourMix = bake.flourMix
+        )
+
         return BakeSyncPayload(
             bakeUuid = bakeUuid,
             breadCooked = breadName,
@@ -145,7 +315,23 @@ object BakeSyncFormatter {
             pausedElapsedMs = bake.pausedElapsedMs.coerceAtLeast(0L),
             checkedSteps = bake.checkedIds.sorted(),
             checkedIngredients = bake.checkedIngredients.sorted(),
-            notes = ""
+            notes = "",
+            presetId = ingredients.flourMix.presetId,
+            hydrationPct = ingredients.hydrationPct,
+            waterGrams = ingredients.waterNominalGrams,
+            saltGrams = ingredients.saltGrams,
+            starterGrams = ingredients.activeStarterGrams,
+            totalSeedGrams = ingredients.totalSeedGrams,
+            foldCount = BULK_FOLD_COUNT,
+            completedFoldCount = liveFoldCount,
+            autolyseMinutes = autolyseMin,
+            bulkMinutes = bulkMin,
+            coldProofMinutes = coldProofMin,
+            bakeMinutes = bakeMin,
+            coolingMinutes = coolingMin,
+            ambientTempC = null,
+            outcome = "unknown",
+            ingredients = ingredientPayloads
         )
     }
 }
@@ -154,6 +340,8 @@ object BakeSyncFormatter {
  * Pure-Kotlin JSON serializer/parser avoiding android.jar org.json.* stubs in JVM unit tests.
  */
 object BakeJsonCodec {
+
+    fun encodeBakeRecord(payload: BakeSyncPayload): String = serializeBakePayload(payload)
 
     fun serializeBakePayload(payload: BakeSyncPayload): String {
         return buildString {
@@ -175,9 +363,52 @@ object BakeJsonCodec {
             append("\"paused_elapsed_ms\":").append(payload.pausedElapsedMs).append(',')
             append("\"checked_steps\":").append(serializeIntList(payload.checkedSteps)).append(',')
             append("\"checked_ingredients\":").append(serializeStringList(payload.checkedIngredients)).append(',')
-            append("\"notes\":").append(quoteString(payload.notes))
+            append("\"notes\":").append(quoteString(payload.notes)).append(',')
+            append("\"preset_id\":").append(quoteString(payload.presetId)).append(',')
+            append("\"hydration_pct\":").append(formatDouble(payload.hydrationPct)).append(',')
+            append("\"water_grams\":").append(payload.waterGrams).append(',')
+            append("\"salt_grams\":").append(payload.saltGrams).append(',')
+            append("\"starter_grams\":").append(payload.starterGrams).append(',')
+            append("\"total_seed_grams\":").append(payload.totalSeedGrams).append(',')
+            append("\"fold_count\":").append(payload.foldCount).append(',')
+            append("\"completed_fold_count\":").append(payload.completedFoldCount).append(',')
+            append("\"autolyse_minutes\":").append(payload.autolyseMinutes).append(',')
+            append("\"bulk_minutes\":").append(payload.bulkMinutes).append(',')
+            append("\"cold_proof_minutes\":").append(payload.coldProofMinutes).append(',')
+            append("\"bake_minutes\":").append(payload.bakeMinutes).append(',')
+            append("\"cooling_minutes\":").append(payload.coolingMinutes).append(',')
+            append("\"ambient_temp_c\":").append(payload.ambientTempC?.let { formatDouble(it) } ?: "null").append(',')
+            append("\"outcome\":").append(quoteString(payload.outcome))
+            if (payload.ingredients.isNotEmpty()) {
+                append(",\"ingredients\":").append(serializeIngredients(payload.ingredients))
+            }
             append('}')
         }
+    }
+
+    private fun serializeIngredients(items: List<BakeIngredientPayload>): String {
+        return buildString {
+            append('[')
+            items.forEachIndexed { index, item ->
+                if (index > 0) append(',')
+                append('{')
+                append("\"sku\":").append(quoteString(item.sku)).append(',')
+                append("\"category\":").append(quoteString(item.category)).append(',')
+                append("\"name\":").append(quoteString(item.name)).append(',')
+                append("\"grams\":").append(formatDouble(item.grams)).append(',')
+                append("\"bakers_pct\":").append(formatDouble(item.bakersPct)).append(',')
+                append("\"flour_share_pct\":").append(item.flourSharePct?.let { formatDouble(it) } ?: "null").append(',')
+                append("\"brand_or_origin\":").append(quoteString(item.brandOrOrigin)).append(',')
+                append("\"lot_or_sku_note\":").append(quoteString(item.lotOrSkuNote))
+                append('}')
+            }
+            append(']')
+        }
+    }
+
+    private fun formatDouble(value: Double): String {
+        val safe = if (value.isFinite()) value else 0.0
+        return safe.toString()
     }
 
     fun serializeBatchSync(payloads: List<BakeSyncPayload>): String {
@@ -227,6 +458,88 @@ object BakeJsonCodec {
         val status = requireString(obj, "status")
         val schemaVersion = requireInt(obj, "schema_version")
         return ServerHealthStatus(status = status, schemaVersion = schemaVersion)
+    }
+
+    fun parseUploadedPhoto(json: String): UploadedPhotoRecord {
+        val obj = parseObject(json)
+        return UploadedPhotoRecord(
+            id = requireInt(obj, "id"),
+            photoUuid = requireString(obj, "photo_uuid"),
+            bakeUuid = requireString(obj, "bake_uuid"),
+            mimeType = requireString(obj, "mime_type"),
+            fileSizeBytes = requireInt(obj, "file_size_bytes"),
+            sha256Hex = requireString(obj, "sha256_hex"),
+            widthPx = optionalInt(obj, "width_px"),
+            heightPx = optionalInt(obj, "height_px"),
+            caption = optionalString(obj, "caption") ?: "",
+            isPrimary = optionalBoolean(obj, "is_primary") ?: true,
+            url = optionalString(obj, "url") ?: "",
+            createdAt = optionalString(obj, "created_at") ?: ""
+        )
+    }
+
+    fun parseStatsResponse(json: String): BakeStatsResponse {
+        val obj = parseObject(json)
+        val mixMap = optionalObject(obj, "flour_mix_totals")
+        val flourMixTotals = FlourMixTotals(
+            whiteWheatGrams = mixMap?.let { optionalDouble(it, "white_wheat_grams") } ?: 0.0,
+            wholemealGrams = mixMap?.let { optionalDouble(it, "wholemeal_grams") } ?: 0.0,
+            ryeGrams = mixMap?.let { optionalDouble(it, "rye_grams") } ?: 0.0,
+            speltGrams = mixMap?.let { optionalDouble(it, "spelt_grams") } ?: 0.0,
+            seedGrams = mixMap?.let { optionalDouble(it, "seed_grams") } ?: 0.0
+        )
+
+        val presetBreakdown = optionalObjectList(obj, "preset_breakdown").map { p ->
+            PresetStat(
+                presetId = optionalString(p, "preset_id") ?: FlourMixPreset.CLASSIC_COUNTRY.id,
+                bakeCount = optionalInt(p, "bake_count") ?: 0,
+                totalFlourGrams = optionalInt(p, "total_flour_grams") ?: 0
+            )
+        }
+
+        val seedBreakdown = optionalObjectList(obj, "seed_breakdown").map { s ->
+            SeedStat(
+                sku = requireString(s, "sku"),
+                nameEn = optionalString(s, "name_en") ?: "",
+                nameFr = optionalString(s, "name_fr") ?: "",
+                totalGrams = optionalDouble(s, "total_grams") ?: 0.0,
+                bakeCount = optionalInt(s, "bake_count") ?: 0
+            )
+        }
+
+        val recentSeries = optionalObjectList(obj, "recent_series").map { r ->
+            RecentBakeStat(
+                bakeUuid = requireString(r, "bake_uuid"),
+                breadCooked = requireString(r, "bread_cooked"),
+                cookedDate = requireString(r, "cooked_date"),
+                flourGrams = optionalInt(r, "flour_grams") ?: 0,
+                weightGrams = optionalInt(r, "weight_grams") ?: 0,
+                hydrationPct = optionalDouble(r, "hydration_pct") ?: 72.0,
+                loafCount = optionalInt(r, "loaf_count") ?: 1,
+                prepTimeMinutes = optionalInt(r, "prep_time_minutes") ?: 0,
+                presetId = optionalString(r, "preset_id") ?: FlourMixPreset.CLASSIC_COUNTRY.id,
+                bakeStage = optionalString(r, "bake_stage") ?: BakeStage.COMPLETED.code,
+                hasPhoto = optionalBoolean(r, "has_photo") ?: false,
+                primaryPhotoUrl = optionalString(r, "primary_photo_url")
+            )
+        }
+
+        return BakeStatsResponse(
+            totalBakes = optionalInt(obj, "total_bakes") ?: 0,
+            completedBakes = optionalInt(obj, "completed_bakes") ?: 0,
+            activeBakes = optionalInt(obj, "active_bakes") ?: 0,
+            totalLoaves = optionalInt(obj, "total_loaves") ?: 0,
+            totalFlourGrams = optionalInt(obj, "total_flour_grams") ?: 0,
+            totalDoughWeightGrams = optionalInt(obj, "total_dough_weight_grams") ?: 0,
+            avgFlourGrams = optionalDouble(obj, "avg_flour_grams") ?: 0.0,
+            avgHydrationPct = optionalDouble(obj, "avg_hydration_pct") ?: 0.0,
+            avgPrepTimeMinutes = optionalDouble(obj, "avg_prep_time_minutes") ?: 0.0,
+            totalPhotos = optionalInt(obj, "total_photos") ?: 0,
+            flourMixTotals = flourMixTotals,
+            presetBreakdown = presetBreakdown,
+            seedBreakdown = seedBreakdown,
+            recentSeries = recentSeries
+        )
     }
 
     fun parseErrorMessage(json: String): String? {
@@ -291,8 +604,64 @@ object BakeJsonCodec {
             checkedSteps = optionalIntList(obj, "checked_steps"),
             checkedIngredients = optionalStringList(obj, "checked_ingredients"),
             notes = optionalString(obj, "notes") ?: "",
-            updatedAt = optionalString(obj, "updated_at") ?: ""
+            updatedAt = optionalString(obj, "updated_at") ?: "",
+            presetId = optionalString(obj, "preset_id") ?: FlourMixPreset.CLASSIC_COUNTRY.id,
+            hydrationPct = optionalDouble(obj, "hydration_pct") ?: 72.0,
+            waterGrams = optionalInt(obj, "water_grams") ?: 360,
+            saltGrams = optionalInt(obj, "salt_grams") ?: 11,
+            starterGrams = optionalInt(obj, "starter_grams") ?: 100,
+            totalSeedGrams = optionalInt(obj, "total_seed_grams") ?: 0,
+            foldCount = optionalInt(obj, "fold_count") ?: BULK_FOLD_COUNT,
+            completedFoldCount = optionalInt(obj, "completed_fold_count") ?: 0,
+            autolyseMinutes = optionalInt(obj, "autolyse_minutes") ?: 0,
+            bulkMinutes = optionalInt(obj, "bulk_minutes") ?: 300,
+            coldProofMinutes = optionalInt(obj, "cold_proof_minutes") ?: 0,
+            bakeMinutes = optionalInt(obj, "bake_minutes") ?: 50,
+            coolingMinutes = optionalInt(obj, "cooling_minutes") ?: 60,
+            ambientTempC = optionalDouble(obj, "ambient_temp_c"),
+            outcome = optionalString(obj, "outcome") ?: "unknown",
+            ingredients = optionalIngredientList(obj, "ingredients"),
+            photoCount = optionalInt(obj, "photo_count") ?: 0,
+            primaryPhotoUrl = optionalString(obj, "primary_photo_url")
         )
+    }
+
+    private fun optionalIngredientList(obj: Map<String, Any?>, key: String): List<BakeIngredientPayload> {
+        return optionalObjectList(obj, key).map { item ->
+            BakeIngredientPayload(
+                sku = requireString(item, "sku"),
+                category = optionalString(item, "category") ?: "other",
+                name = optionalString(item, "name") ?: "",
+                grams = optionalDouble(item, "grams") ?: 0.0,
+                bakersPct = optionalDouble(item, "bakers_pct") ?: 0.0,
+                flourSharePct = optionalDouble(item, "flour_share_pct"),
+                brandOrOrigin = optionalString(item, "brand_or_origin") ?: "",
+                lotOrSkuNote = optionalString(item, "lot_or_sku_note") ?: ""
+            )
+        }
+    }
+
+    private fun optionalObject(obj: Map<String, Any?>, key: String): Map<String, Any?>? {
+        @Suppress("UNCHECKED_CAST")
+        return obj[key] as? Map<String, Any?>
+    }
+
+    private fun optionalObjectList(obj: Map<String, Any?>, key: String): List<Map<String, Any?>> {
+        val raw = obj[key] as? List<*> ?: return emptyList()
+        @Suppress("UNCHECKED_CAST")
+        return raw.mapNotNull { it as? Map<String, Any?> }
+    }
+
+    private fun optionalDouble(obj: Map<String, Any?>, key: String): Double? =
+        (obj[key] as? Number)?.toDouble()
+
+    private fun optionalBoolean(obj: Map<String, Any?>, key: String): Boolean? {
+        val value = obj[key] ?: return null
+        return when (value) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            else -> null
+        }
     }
 
     private fun requireString(obj: Map<String, Any?>, key: String): String {

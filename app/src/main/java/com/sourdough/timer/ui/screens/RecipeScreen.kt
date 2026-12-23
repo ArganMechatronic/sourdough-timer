@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -70,12 +72,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.FlourAdjustTarget
+import com.sourdough.timer.data.FlourMixConfig
+import com.sourdough.timer.data.FlourMixPreset
 import com.sourdough.timer.data.ScalingCalculator
+import com.sourdough.timer.data.SeedType
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.ui.theme.SourdoughTheme
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,6 +94,10 @@ fun RecipeScreen(
     onFlourGramsSelected: (Int) -> Unit,
     onAdjustFlourGrams: (Int) -> Unit,
     onLoafCountSelected: (Int) -> Unit,
+    onSelectFlourMixPreset: (FlourMixPreset) -> Unit = {},
+    onAdjustFlourPct: (FlourAdjustTarget, Int) -> Unit = { _, _ -> },
+    onAdjustSeedPct: (SeedType, Int) -> Unit = { _, _ -> },
+    onAdjustHydrationPct: (Double) -> Unit = {},
     onToggleIngredient: (String) -> Unit,
     onStartPauseAutolyse: () -> Unit,
     onResetAutolyse: () -> Unit,
@@ -94,20 +106,22 @@ fun RecipeScreen(
 ) {
     val colors = SourdoughTheme.colors
     val scalingLocked = state.isScalingLocked()
-    val ingredients = remember(state.flourGrams, state.loafCount, state.lang) {
-        ScalingCalculator.scaledIngredientsList(state.flourGrams, state.loafCount, state.lang)
+    val flourMix = state.flourMix
+    val ingredients = remember(state.flourGrams, state.loafCount, flourMix, state.lang) {
+        ScalingCalculator.scaledIngredientsList(state.flourGrams, state.loafCount, state.lang, flourMix)
     }
-    val calculatedIng = remember(state.flourGrams, state.loafCount) {
-        ScalingCalculator.ingredients(state.flourGrams, state.loafCount)
+    val calculatedIng = remember(state.flourGrams, state.loafCount, flourMix) {
+        ScalingCalculator.ingredients(state.flourGrams, state.loafCount, flourMix)
     }
     // Only pre-bulk mixing steps (1..3); steps 4..8 are live stages on the timeline
-    val mixingSteps = remember(state.flourGrams, state.loafCount, state.lang) {
-        ScalingCalculator.scaledRecipeSteps(state.flourGrams, state.loafCount, state.lang)
+    val mixingSteps = remember(state.flourGrams, state.loafCount, flourMix, state.lang) {
+        ScalingCalculator.scaledRecipeSteps(state.flourGrams, state.loafCount, state.lang, flourMix)
             .filter { it.num <= 3 }
     }
 
     var flourInputText by remember { mutableStateOf(state.flourGrams.toString()) }
     var wasFocused by remember { mutableStateOf(false) }
+    var seedsExpanded by remember { mutableStateOf(false) }
     var showPrepInfoDialog by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
@@ -167,6 +181,18 @@ fun RecipeScreen(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = colors.accent
+                            )
+                            val mixSeedNote = if (calculatedIng.totalSeedGrams > 0) {
+                                " • ${calculatedIng.totalSeedGrams}g ${strings.extras.seedsLabel.lowercase()}"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "${presetLabelForId(flourMix.presetId, strings)} • ${flourMix.whiteWheatPct}/${flourMix.wholemealPct}/${flourMix.ryePct}% • ${formatHydrationPct(flourMix.hydrationPct)}%$mixSeedNote",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.textMuted
                             )
                         }
                     }
@@ -371,6 +397,164 @@ fun RecipeScreen(
                                 fontFeatureSettings = "tnum"
                             ),
                             color = colors.accent
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+                    // Flour & seed blend presets + custom baker's % steppers (flat, zero nested cards)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = strings.extras.flourMixLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.text
+                            )
+                            if (flourMix.isCustom) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.accentSoft)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = strings.extras.presetCustom,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accent
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FlourMixPreset.entries.forEach { preset ->
+                                ScaleChip(
+                                    label = presetLabelForId(preset.id, strings),
+                                    selected = flourMix.presetId == preset.id,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onSelectFlourMixPreset(preset)
+                                    }
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MixPercentStepperRow(
+                                label = strings.extras.flourWhiteLabel,
+                                valueText = "${flourMix.whiteWheatPct}% • ${calculatedIng.whiteWheatGrams}g",
+                                minusLabel = "-5%",
+                                plusLabel = "+5%",
+                                minusEnabled = flourMix.whiteWheatPct > 0,
+                                plusEnabled = flourMix.whiteWheatPct < 100,
+                                onMinus = { onAdjustFlourPct(FlourAdjustTarget.WHITE_WHEAT, -5) },
+                                onPlus = { onAdjustFlourPct(FlourAdjustTarget.WHITE_WHEAT, 5) }
+                            )
+                            MixPercentStepperRow(
+                                label = strings.extras.flourWholemealLabel,
+                                valueText = "${flourMix.wholemealPct}% • ${calculatedIng.wholemealGrams}g",
+                                minusLabel = "-5%",
+                                plusLabel = "+5%",
+                                minusEnabled = flourMix.wholemealPct > 0,
+                                plusEnabled = flourMix.wholemealPct < 100,
+                                onMinus = { onAdjustFlourPct(FlourAdjustTarget.WHOLEMEAL, -5) },
+                                onPlus = { onAdjustFlourPct(FlourAdjustTarget.WHOLEMEAL, 5) }
+                            )
+                            MixPercentStepperRow(
+                                label = strings.extras.flourRyeLabel,
+                                valueText = "${flourMix.ryePct}% • ${calculatedIng.ryeGrams}g",
+                                minusLabel = "-5%",
+                                plusLabel = "+5%",
+                                minusEnabled = flourMix.ryePct > 0,
+                                plusEnabled = flourMix.ryePct < 100,
+                                onMinus = { onAdjustFlourPct(FlourAdjustTarget.RYE, -5) },
+                                onPlus = { onAdjustFlourPct(FlourAdjustTarget.RYE, 5) }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { seedsExpanded = !seedsExpanded }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = strings.extras.seedsLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.text
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (calculatedIng.totalSeedGrams > 0) {
+                                        "${flourMix.totalSeedPct}% • ${calculatedIng.totalSeedGrams}g"
+                                    } else {
+                                        "0%"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (calculatedIng.totalSeedGrams > 0) colors.accent else colors.textMuted
+                                )
+                                Icon(
+                                    imageVector = if (seedsExpanded) {
+                                        Icons.Rounded.ExpandLess
+                                    } else {
+                                        Icons.Rounded.ExpandMore
+                                    },
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        if (seedsExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SeedType.entries.forEach { seedType ->
+                                    val pct = flourMix.seedPct(seedType.sku)
+                                    val grams = (calculatedIng.flourGrams * pct / 100.0).roundToInt()
+                                    MixPercentStepperRow(
+                                        label = seedType.label(state.lang),
+                                        valueText = "${pct}% • ${grams}g",
+                                        minusLabel = "-1%",
+                                        plusLabel = "+1%",
+                                        minusEnabled = pct > 0,
+                                        plusEnabled = pct < FlourMixConfig.MAX_SINGLE_SEED_PCT &&
+                                            flourMix.totalSeedPct < FlourMixConfig.MAX_TOTAL_SEED_PCT,
+                                        onMinus = { onAdjustSeedPct(seedType, -1) },
+                                        onPlus = { onAdjustSeedPct(seedType, 1) }
+                                    )
+                                }
+                            }
+                        }
+
+                        MixPercentStepperRow(
+                            label = strings.extras.hydrationLabel,
+                            valueText = "${formatHydrationPct(flourMix.hydrationPct)}% • ${calculatedIng.waterNominalGrams}g",
+                            minusLabel = "-1%",
+                            plusLabel = "+1%",
+                            minusEnabled = flourMix.hydrationPct > FlourMixConfig.MIN_HYDRATION_PCT,
+                            plusEnabled = flourMix.hydrationPct < FlourMixConfig.MAX_HYDRATION_PCT,
+                            onMinus = { onAdjustHydrationPct(-1.0) },
+                            onPlus = { onAdjustHydrationPct(1.0) }
                         )
                     }
                 }
@@ -718,6 +902,11 @@ fun RecipeScreen(
                         color = colors.text
                     )
                     Text(
+                        text = strings.extras.seedSoakerTip,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
+                    )
+                    Text(
                         text = strings.prepStarterTip(
                             calculatedIng.morningMatureStarterMinGrams,
                             calculatedIng.morningMatureStarterMaxGrams,
@@ -827,5 +1016,85 @@ private fun ScaleChip(
                 fontWeight = FontWeight.SemiBold
             )
         }
+    }
+}
+
+@Composable
+private fun MixPercentStepperRow(
+    label: String,
+    valueText: String,
+    minusLabel: String,
+    plusLabel: String,
+    minusEnabled: Boolean,
+    plusEnabled: Boolean,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    val colors = SourdoughTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.text,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = colors.textMuted
+        )
+        OutlinedButton(
+            onClick = onMinus,
+            enabled = minusEnabled,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, colors.border),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = colors.background,
+                contentColor = colors.text
+            ),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.height(30.dp)
+        ) {
+            Text(text = minusLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+            onClick = onPlus,
+            enabled = plusEnabled,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, colors.border),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = colors.background,
+                contentColor = colors.text
+            ),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.height(30.dp)
+        ) {
+            Text(text = plusLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private fun presetLabelForId(presetId: String, strings: AppStrings): String = when (presetId) {
+    FlourMixPreset.CLASSIC_COUNTRY.id -> strings.extras.presetClassic
+    FlourMixPreset.TARTINE_COUNTRY.id -> strings.extras.presetTartine
+    FlourMixPreset.WHOLEMEAL_HEARTH.id -> strings.extras.presetWholemeal
+    FlourMixPreset.RYE_WHEAT.id -> strings.extras.presetRye
+    FlourMixPreset.SEEDED_MULTIGRAIN.id -> strings.extras.presetSeeded
+    else -> strings.extras.presetCustom
+}
+
+private fun formatHydrationPct(hydrationPct: Double): String {
+    val rounded = (hydrationPct * 10.0).roundToInt() / 10.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", rounded)
     }
 }

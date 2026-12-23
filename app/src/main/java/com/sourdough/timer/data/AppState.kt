@@ -138,7 +138,8 @@ data class SourdoughState(
         feedReminderMinute: Int = 0,
         alarmRingtoneUri: String? = null,
         alarmRingtoneTitle: String? = null,
-        serverBaseUrl: String = DEFAULT_SERVER_BASE_URL
+        serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
     ) : this(
         lang = lang,
         activeTab = activeTab,
@@ -167,7 +168,8 @@ data class SourdoughState(
                 pausedElapsedMs = pausedElapsedMs,
                 checkedIds = checkedIds,
                 triggeredIds = triggeredIds,
-                activeAlertId = activeAlertId
+                activeAlertId = activeAlertId,
+                flourMix = flourMix
             )
         ),
         activeBakeId = BakeSession.DEFAULT_BAKE_ID
@@ -217,6 +219,7 @@ data class SourdoughState(
     val checkedIds: Set<Int> get() = activeBake.checkedIds
     val triggeredIds: Set<Int> get() = activeBake.triggeredIds
     val activeAlertId: Int? get() = activeBake.activeAlertId
+    val flourMix: FlourMixConfig get() = activeBake.flourMix
 
     fun elapsedMs(nowMs: Long): Long = activeBake.elapsedMs(nowMs)
     fun effectiveStartTimestamp(nowMs: Long): Long = activeBake.effectiveStartTimestamp(nowMs)

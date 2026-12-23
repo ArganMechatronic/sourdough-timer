@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.components.ActiveAlertBanner
 import com.sourdough.timer.ui.components.AppHeader
+import com.sourdough.timer.ui.screens.StatsScreen
 import com.sourdough.timer.ui.screens.TimerScreen
 import com.sourdough.timer.ui.theme.DarkSourdoughColors
 import com.sourdough.timer.ui.theme.LightSourdoughColors
@@ -131,11 +134,17 @@ private fun SourdoughAppRoot(
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val canPostNotifications by viewModel.canPostNotifications.collectAsStateWithLifecycle()
     val serverHealthState by viewModel.serverHealthState.collectAsStateWithLifecycle()
+    val statsState by viewModel.statsState.collectAsStateWithLifecycle()
 
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
     var showResetDialog by remember { mutableStateOf(false) }
+    var showStatsScreen by rememberSaveable { mutableStateOf(false) }
     var bakeToRemove by remember { mutableStateOf<BakeSession?>(null) }
+
+    BackHandler(enabled = showStatsScreen) {
+        showStatsScreen = false
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -213,113 +222,136 @@ private fun SourdoughAppRoot(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                AppHeader(
-                    strings = strings,
-                    lang = state.lang,
-                    themeMode = state.themeMode,
-                    christmasMode = state.christmasMode,
-                    muted = state.muted,
-                    alarmRingtoneTitle = state.alarmRingtoneTitle,
-                    feedReminderEnabled = state.feedReminderEnabled,
-                    feedReminderHour = state.feedReminderHour,
-                    feedReminderMinute = state.feedReminderMinute,
-                    serverBaseUrl = state.serverBaseUrl,
-                    serverHealthState = serverHealthState,
-                    onLanguageSelected = viewModel::setLanguage,
-                    onThemeModeSelected = viewModel::setThemeMode,
-                    onToggleChristmasMode = viewModel::setChristmasMode,
-                    onToggleMute = viewModel::toggleMute,
-                    onPickRingtone = {
-                        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        val existingUri = state.alarmRingtoneUri
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { raw ->
-                                try {
-                                    Uri.parse(raw)
-                                } catch (_: Exception) {
-                                    null
-                                }
-                            } ?: defaultUri
-                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, strings.settingsRingtonePickerTitle)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                if (showStatsScreen) {
+                    StatsScreen(
+                        statsState = statsState,
+                        serverBaseUrl = state.serverBaseUrl,
+                        lang = state.lang,
+                        strings = strings,
+                        onBack = { showStatsScreen = false },
+                        onRefresh = { viewModel.loadStats() },
+                        onFetchPhotoBytes = viewModel::fetchBakePhotoBytes
+                    )
+                } else {
+                    AppHeader(
+                        strings = strings,
+                        lang = state.lang,
+                        themeMode = state.themeMode,
+                        christmasMode = state.christmasMode,
+                        muted = state.muted,
+                        alarmRingtoneTitle = state.alarmRingtoneTitle,
+                        feedReminderEnabled = state.feedReminderEnabled,
+                        feedReminderHour = state.feedReminderHour,
+                        feedReminderMinute = state.feedReminderMinute,
+                        serverBaseUrl = state.serverBaseUrl,
+                        serverHealthState = serverHealthState,
+                        onLanguageSelected = viewModel::setLanguage,
+                        onThemeModeSelected = viewModel::setThemeMode,
+                        onToggleChristmasMode = viewModel::setChristmasMode,
+                        onToggleMute = viewModel::toggleMute,
+                        onPickRingtone = {
+                            val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            val existingUri = state.alarmRingtoneUri
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { raw ->
+                                    try {
+                                        Uri.parse(raw)
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                } ?: defaultUri
+                            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, strings.settingsRingtonePickerTitle)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                            }
+                            ringtonePickerLauncher.launch(intent)
+                        },
+                        onUpdateFeedReminder = viewModel::updateFeedReminder,
+                        onCheckServerHealth = viewModel::checkServerHealth,
+                        onSaveServerUrl = viewModel::updateServerBaseUrl,
+                        onSyncAllBakes = viewModel::syncAllBakes,
+                        onOpenStats = {
+                            showStatsScreen = true
+                            viewModel.loadStats()
                         }
-                        ringtonePickerLauncher.launch(intent)
-                    },
-                    onUpdateFeedReminder = viewModel::updateFeedReminder,
-                    onCheckServerHealth = viewModel::checkServerHealth,
-                    onSaveServerUrl = viewModel::updateServerBaseUrl,
-                    onSyncAllBakes = viewModel::syncAllBakes
-                )
+                    )
 
-                // Show alert banner for whichever bake is currently ringing (preferring active bake)
-                val alertingBake = state.activeBake.takeIf { it.activeAlertId != null }
-                    ?: state.firstAlertingBake()
-                val activeTarget = alertingBake?.activeAlertId?.let { resolveAlarmTarget(it, alertingBake) }
-                ActiveAlertBanner(
-                    activeTarget = activeTarget,
-                    baseStartTs = alertingBake?.effectiveStartTimestamp(nowMs) ?: nowMs,
-                    timings = alertingBake?.currentTimings() ?: state.currentTimings(),
-                    lang = state.lang,
-                    strings = strings,
-                    bakeName = if (alertingBake != null && state.safeBakes.size > 1) {
-                        alertingBake.displayName(state.lang)
-                    } else {
-                        null
-                    },
-                    onAcknowledge = { viewModel.acknowledgeActiveAlert(alertingBake?.id) },
-                    onSilence = { viewModel.silenceActiveAlert(alertingBake?.id) }
-                )
+                    // Show alert banner for whichever bake is currently ringing (preferring active bake)
+                    val alertingBake = state.activeBake.takeIf { it.activeAlertId != null }
+                        ?: state.firstAlertingBake()
+                    val activeTarget = alertingBake?.activeAlertId?.let { resolveAlarmTarget(it, alertingBake) }
+                    ActiveAlertBanner(
+                        activeTarget = activeTarget,
+                        baseStartTs = alertingBake?.effectiveStartTimestamp(nowMs) ?: nowMs,
+                        timings = alertingBake?.currentTimings() ?: state.currentTimings(),
+                        lang = state.lang,
+                        strings = strings,
+                        bakeName = if (alertingBake != null && state.safeBakes.size > 1) {
+                            alertingBake.displayName(state.lang)
+                        } else {
+                            null
+                        },
+                        onAcknowledge = { viewModel.acknowledgeActiveAlert(alertingBake?.id) },
+                        onSilence = { viewModel.silenceActiveAlert(alertingBake?.id) }
+                    )
 
-                TimerScreen(
-                    state = state,
-                    nowMs = nowMs,
-                    strings = strings,
-                    onSelectBake = viewModel::selectBake,
-                    onAddBake = viewModel::addNewBake,
-                    onRequestRemoveBake = { bake ->
-                        if (bake.isInProgress()) {
-                            bakeToRemove = bake
-                        } else {
-                            viewModel.removeBake(bake.id)
-                        }
-                    },
-                    onFlourGramsSelected = viewModel::setFlourGrams,
-                    onAdjustFlourGrams = viewModel::adjustFlourGrams,
-                    onLoafCountSelected = viewModel::setLoafCount,
-                    onToggleIngredient = viewModel::toggleIngredient,
-                    onProceedToBulk = viewModel::proceedToBulkFermentation,
-                    onStartPause = {
-                        viewModel.startOrPauseTimer(
-                            onRequestReset = { showResetDialog = true }
-                        )
-                    },
-                    onResetAutolyse = viewModel::resetAutolyseTimer,
-                    onResetClick = {
-                        if (state.status == TimerStatus.IDLE &&
-                            state.bakeStage == BakeStage.PREPARATION &&
-                            state.checkedIds.isEmpty()
-                        ) {
-                            viewModel.notifyAlreadyZero()
-                        } else {
-                            showResetDialog = true
-                        }
-                    },
-                    onToggleStep = viewModel::toggleStepChecked,
-                    onProceedToFirstShaping = viewModel::proceedToFirstShaping,
-                    onProceedToSecondShaping = viewModel::proceedToSecondShaping,
-                    onPutInFridge = viewModel::putInFridgeStartChronometer,
-                    onStartBaking = viewModel::startBaking,
-                    onProceedToCooling = viewModel::proceedToCooling,
-                    onFinishBake = viewModel::finishBake,
-                    onUnmuteSound = viewModel::unmuteSound,
-                    onUpdateBakeName = viewModel::updateActiveBakeName,
-                    onSyncActiveBake = viewModel::syncActiveBake
-                )
+                    TimerScreen(
+                        state = state,
+                        nowMs = nowMs,
+                        strings = strings,
+                        onSelectBake = viewModel::selectBake,
+                        onAddBake = viewModel::addNewBake,
+                        onRequestRemoveBake = { bake ->
+                            if (bake.isInProgress()) {
+                                bakeToRemove = bake
+                            } else {
+                                viewModel.removeBake(bake.id)
+                            }
+                        },
+                        onFlourGramsSelected = viewModel::setFlourGrams,
+                        onAdjustFlourGrams = viewModel::adjustFlourGrams,
+                        onLoafCountSelected = viewModel::setLoafCount,
+                        onSelectFlourMixPreset = viewModel::selectFlourMixPreset,
+                        onAdjustFlourPct = viewModel::adjustFlourPct,
+                        onAdjustSeedPct = viewModel::adjustSeedPct,
+                        onAdjustHydrationPct = viewModel::adjustHydrationPct,
+                        onToggleIngredient = viewModel::toggleIngredient,
+                        onProceedToBulk = viewModel::proceedToBulkFermentation,
+                        onStartPause = {
+                            viewModel.startOrPauseTimer(
+                                onRequestReset = { showResetDialog = true }
+                            )
+                        },
+                        onResetAutolyse = viewModel::resetAutolyseTimer,
+                        onResetClick = {
+                            if (state.status == TimerStatus.IDLE &&
+                                state.bakeStage == BakeStage.PREPARATION &&
+                                state.checkedIds.isEmpty()
+                            ) {
+                                viewModel.notifyAlreadyZero()
+                            } else {
+                                showResetDialog = true
+                            }
+                        },
+                        onToggleStep = viewModel::toggleStepChecked,
+                        onProceedToFirstShaping = viewModel::proceedToFirstShaping,
+                        onProceedToSecondShaping = viewModel::proceedToSecondShaping,
+                        onPutInFridge = viewModel::putInFridgeStartChronometer,
+                        onStartBaking = viewModel::startBaking,
+                        onProceedToCooling = viewModel::proceedToCooling,
+                        onFinishBake = viewModel::finishBake,
+                        onUnmuteSound = viewModel::unmuteSound,
+                        onUpdateBakeName = viewModel::updateActiveBakeName,
+                        onPrepareCameraCapture = viewModel::prepareCameraCaptureForActiveBake,
+                        onAttachPhotoFromUri = viewModel::attachLoafPhotoFromUri,
+                        onClearPhoto = viewModel::clearLoafPhoto,
+                        onSyncActiveBake = viewModel::syncActiveBake
+                    )
+                }
             }
         }
     }

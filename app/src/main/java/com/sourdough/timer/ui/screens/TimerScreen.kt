@@ -1,7 +1,13 @@
 package com.sourdough.timer.ui.screens
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,8 +43,11 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
@@ -63,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +83,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,19 +94,24 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.BakeSyncStatus
 import com.sourdough.timer.data.FINAL_BULK_STEP_ID
 import com.sourdough.timer.data.FermentationStep
+import com.sourdough.timer.data.FlourAdjustTarget
+import com.sourdough.timer.data.FlourMixPreset
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScaledTimings
 import com.sourdough.timer.data.ScalingCalculator
+import com.sourdough.timer.data.SeedType
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimeFormatting
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
+import com.sourdough.timer.ui.PhotoStorageHelper
 import com.sourdough.timer.ui.components.CrumbStageMascot
 import com.sourdough.timer.ui.theme.SourdoughTheme
 
@@ -109,6 +126,10 @@ fun TimerScreen(
     onFlourGramsSelected: (Int) -> Unit,
     onAdjustFlourGrams: (Int) -> Unit,
     onLoafCountSelected: (Int) -> Unit,
+    onSelectFlourMixPreset: (FlourMixPreset) -> Unit = {},
+    onAdjustFlourPct: (FlourAdjustTarget, Int) -> Unit = { _, _ -> },
+    onAdjustSeedPct: (SeedType, Int) -> Unit = { _, _ -> },
+    onAdjustHydrationPct: (Double) -> Unit = {},
     onToggleIngredient: (String) -> Unit,
     onProceedToBulk: () -> Unit,
     onStartPause: () -> Unit,
@@ -123,6 +144,9 @@ fun TimerScreen(
     onFinishBake: () -> Unit,
     onUnmuteSound: () -> Unit,
     onUpdateBakeName: (String) -> Unit,
+    onPrepareCameraCapture: ((Uri) -> Unit) -> Unit = {},
+    onAttachPhotoFromUri: (Uri) -> Unit = {},
+    onClearPhoto: () -> Unit = {},
     onSyncActiveBake: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -135,7 +159,7 @@ fun TimerScreen(
     val timings = remember(state.flourGrams, state.loafCount) {
         state.currentTimings()
     }
-    val ingredients = remember(state.flourGrams, state.loafCount) {
+    val ingredients = remember(state.flourGrams, state.loafCount, state.flourMix) {
         state.currentIngredients()
     }
     val bulkSteps = remember(state.flourGrams, state.loafCount) {
@@ -192,6 +216,10 @@ fun TimerScreen(
                 onFlourGramsSelected = onFlourGramsSelected,
                 onAdjustFlourGrams = onAdjustFlourGrams,
                 onLoafCountSelected = onLoafCountSelected,
+                onSelectFlourMixPreset = onSelectFlourMixPreset,
+                onAdjustFlourPct = onAdjustFlourPct,
+                onAdjustSeedPct = onAdjustSeedPct,
+                onAdjustHydrationPct = onAdjustHydrationPct,
                 onToggleIngredient = onToggleIngredient,
                 onStartPauseAutolyse = onStartPause,
                 onResetAutolyse = onResetAutolyse,
@@ -308,6 +336,9 @@ fun TimerScreen(
                         onStartPauseCooling = onStartPause,
                         onFinishCooling = onFinishBake,
                         onUpdateBakeName = onUpdateBakeName,
+                        onPrepareCameraCapture = onPrepareCameraCapture,
+                        onAttachPhotoFromUri = onAttachPhotoFromUri,
+                        onClearPhoto = onClearPhoto,
                         onSyncActiveBake = onSyncActiveBake,
                         onStartNewBake = onResetClick
                     )
@@ -873,7 +904,8 @@ private fun StagePreviewCard(
                     val bulkStep = ScalingCalculator.scaledRecipeSteps(
                         state.flourGrams,
                         state.loafCount,
-                        state.lang
+                        state.lang,
+                        state.flourMix
                     ).firstOrNull { it.num == 4 }
                     Text(
                         text = strings.bulkFoldTip,
@@ -2846,6 +2878,9 @@ private fun CompletedBakeCard(
     onStartPauseCooling: () -> Unit,
     onFinishCooling: () -> Unit,
     onUpdateBakeName: (String) -> Unit,
+    onPrepareCameraCapture: ((Uri) -> Unit) -> Unit,
+    onAttachPhotoFromUri: (Uri) -> Unit,
+    onClearPhoto: () -> Unit,
     onSyncActiveBake: () -> Unit,
     onStartNewBake: () -> Unit
 ) {
@@ -2854,8 +2889,33 @@ private fun CompletedBakeCard(
     var nameInput by remember(bake.id) { mutableStateOf(bake.name) }
     var wasFocused by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showPhotoPreviewDialog by remember { mutableStateOf(false) }
+    var pendingCameraUriString by rememberSaveable(bake.id) { mutableStateOf<String?>(null) }
+    var previewBitmap by remember(bake.localPhotoPath) { mutableStateOf<Bitmap?>(null) }
     val isCoolingActive = state.status == TimerStatus.RUNNING || state.status == TimerStatus.PAUSED
     val isCoolingDone = !isCoolingActive
+
+    val pickPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onAttachPhotoFromUri(uri)
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val rawUri = pendingCameraUriString
+        pendingCameraUriString = null
+        if (success && !rawUri.isNullOrBlank()) {
+            onAttachPhotoFromUri(Uri.parse(rawUri))
+        }
+    }
+
+    LaunchedEffect(bake.localPhotoPath) {
+        previewBitmap = PhotoStorageHelper.decodePreviewBitmap(bake.localPhotoPath, maxEdgePx = 512)
+    }
 
     LaunchedEffect(bake.id, bake.name) {
         if (!wasFocused) {
@@ -3128,6 +3188,184 @@ private fun CompletedBakeCard(
                     }
             )
 
+            HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+
+            // Loaf Photo attachment row (flat, zero nested card boxes)
+            if (bake.localPhotoPath.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = strings.extras.loafPhotoLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.text
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onPrepareCameraCapture { uri ->
+                                    pendingCameraUriString = uri.toString()
+                                    takePictureLauncher.launch(uri)
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.background,
+                                contentColor = colors.text
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.extras.photoCameraBtn,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pickPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.background,
+                                contentColor = colors.text
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.extras.photoGalleryBtn,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.25.dp, colors.border, RoundedCornerShape(10.dp))
+                            .background(colors.surfaceWarm)
+                            .clickable { showPhotoPreviewDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = strings.extras.photoPreviewTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.extras.loafPhotoLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text
+                        )
+                        Text(
+                            text = if (bake.photoSynced) {
+                                strings.extras.photoSyncedStatus
+                            } else {
+                                strings.extras.photoReadyStatus
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = if (bake.photoSynced) colors.success else colors.textMuted
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            onPrepareCameraCapture { uri ->
+                                pendingCameraUriString = uri.toString()
+                                takePictureLauncher.launch(uri)
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = strings.extras.photoCameraBtn,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            pickPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = strings.extras.photoReplaceBtn,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onClearPhoto,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = strings.extras.photoRemoveBtn,
+                            tint = colors.alert,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3243,6 +3481,105 @@ private fun CompletedBakeCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.alert
                 )
+            }
+        }
+    }
+
+    if (showPhotoPreviewDialog && !bake.localPhotoPath.isNullOrBlank()) {
+        Dialog(onDismissRequest = { showPhotoPreviewDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface,
+                border = BorderStroke(1.25.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.extras.photoPreviewTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text
+                        )
+                        IconButton(
+                            onClick = { showPhotoPreviewDialog = false },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.closeBtn,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    val fullBmp = previewBitmap
+                    if (fullBmp != null) {
+                        Image(
+                            bitmap = fullBmp.asImageBitmap(),
+                            contentDescription = strings.extras.photoPreviewTitle,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(300.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceWarm)
+                        )
+                    } else {
+                        Text(
+                            text = strings.extras.photoDecodeError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.alert
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showPhotoPreviewDialog = false
+                                pickPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.background,
+                                contentColor = colors.text
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.extras.photoReplaceBtn, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showPhotoPreviewDialog = false
+                                onClearPhoto()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, colors.alertBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.alertSoft,
+                                contentColor = colors.alert
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.extras.photoRemoveBtn, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
