@@ -7,13 +7,17 @@ import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeSessionCodec
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.FlourMixPreset
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
+import com.sourdough.timer.ui.BakeSessionTransitions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,5 +188,76 @@ class MultiBakeTest {
         // Slot allocation reuses lowest free slot when a middle bake is removed
         val nextSlot = BakeSession.allocateNextSlot(listOf(fridgeBake, prepBake))
         assertEquals(1, nextSlot)
+    }
+
+    @Test
+    fun splitOneLoafFromMultiLoafFridgeKeepsRemainingLoavesTickingWithoutDoubleCountingFlour() {
+        val fridgeStart = 1_700_000_000_000L
+        val fourLoafBatch = BakeSession(
+            id = "batch-4",
+            slot = 0,
+            name = "Christmas Batch",
+            flourGrams = 2000,
+            loafCount = 4,
+            bakeStage = BakeStage.COLD_PROOF,
+            fridgeStartTimestamp = fridgeStart,
+            accumulatedPrepMs = 5 * 3_600_000L,
+            status = TimerStatus.RUNNING,
+            startTimestamp = fridgeStart,
+            serverUuid = "srv-parent",
+            flourMix = FlourMixPreset.RYE_WHEAT.toConfig(),
+            completedFoldCount = 6,
+            ambientTempC = 24.0
+        )
+        val initial = SourdoughState(
+            lang = AppLanguage.EN,
+            bakes = listOf(fourLoafBatch),
+            activeBakeId = fourLoafBatch.id
+        )
+
+        // Day 1 morning (+14h): pull loaf 1 into oven while 3 stay in fridge
+        val tLoaf1 = fridgeStart + 14 * 3_600_000L
+        val after1 = BakeSessionTransitions.splitOneLoafToBaking(initial, "batch-4", tLoaf1)
+        assertNotNull(after1)
+        assertEquals(2, after1!!.safeBakes.size)
+
+        val remaining3 = after1.findBake("batch-4")!!
+        val loaf1 = after1.activeBake
+        assertEquals(BakeStage.COLD_PROOF, remaining3.bakeStage)
+        assertEquals(TimerStatus.RUNNING, remaining3.status)
+        assertEquals(fridgeStart, remaining3.fridgeStartTimestamp)
+        assertEquals(3, remaining3.loafCount)
+        assertEquals(1500, remaining3.flourGrams)
+
+        assertEquals(BakeStage.BAKING, loaf1.bakeStage)
+        assertEquals(TimerStatus.IDLE, loaf1.status)
+        assertEquals(1, loaf1.loafCount)
+        assertEquals(500, loaf1.flourGrams)
+        assertEquals(14 * 60, loaf1.coldProofActualMinutes)
+        assertEquals(6, loaf1.completedFoldCount)
+        assertEquals(24.0, loaf1.ambientTempC, 1e-6)
+        assertEquals(FlourMixPreset.RYE_WHEAT.id, loaf1.flourMix.presetId)
+        assertNotEquals("srv-parent", loaf1.serverUuid)
+
+        // Day 2 morning (+36h): pull loaf 2 into oven while 2 stay in fridge
+        val tLoaf2 = fridgeStart + 36 * 3_600_000L
+        val after2 = BakeSessionTransitions.splitOneLoafToBaking(after1, "batch-4", tLoaf2)!!
+        assertEquals(3, after2.safeBakes.size)
+        val remaining2 = after2.findBake("batch-4")!!
+        val loaf2 = after2.activeBake
+        assertEquals(2, remaining2.loafCount)
+        assertEquals(1000, remaining2.flourGrams)
+        assertEquals(36 * 60, loaf2.coldProofActualMinutes)
+        assertEquals(2000, after2.safeBakes.sumOf { it.flourGrams })
+
+        // Odd flour division (1000g / 3 loaves) preserves exact total flour across splits
+        val threeBatch = fourLoafBatch.copy(id = "batch-3", flourGrams = 1000, loafCount = 3)
+        val s3 = SourdoughState(bakes = listOf(threeBatch), activeBakeId = "batch-3")
+        val s3a = BakeSessionTransitions.splitOneLoafToBaking(s3, "batch-3", tLoaf1)!!
+        val s3b = BakeSessionTransitions.splitOneLoafToBaking(s3a, "batch-3", tLoaf2)!!
+        assertEquals(1000, s3b.safeBakes.sumOf { it.flourGrams })
+        assertEquals(1, s3b.findBake("batch-3")!!.loafCount)
+        // Cannot split once down to 1 loaf
+        assertNull(BakeSessionTransitions.splitOneLoafToBaking(s3b, "batch-3", tLoaf2))
     }
 }

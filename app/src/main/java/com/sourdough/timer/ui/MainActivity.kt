@@ -359,6 +359,7 @@ private fun SourdoughAppRoot(
                         onProceedToFirstShaping = viewModel::proceedToFirstShaping,
                         onProceedToSecondShaping = viewModel::proceedToSecondShaping,
                         onPutInFridge = viewModel::putInFridgeStartChronometer,
+                        onBakeOneLoaf = viewModel::bakeOneLoafFromFridge,
                         onStartBaking = viewModel::startBaking,
                         onProceedToCooling = viewModel::proceedToCooling,
                         onFinishBake = viewModel::finishBake,

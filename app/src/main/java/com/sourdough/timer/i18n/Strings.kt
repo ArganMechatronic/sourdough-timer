@@ -117,7 +117,12 @@ data class CrumbExtraStrings(
     val ambientTempTip: String,
     val toastTempFromSensor: (String) -> String,
     val toastTempFromWeather: (String, String) -> String,
-    val toastTempUnavailable: String
+    val toastTempUnavailable: String,
+    // Multi-loaf fridge-to-oven split
+    val bakeOneLoafBtn: (Int) -> String,
+    val bakeAllLoavesBtn: (Int) -> String,
+    val fridgeLoavesBadge: (Int) -> String,
+    val toastLoafSplitToOven: (Int) -> String
 )
 
 data class AppStrings(
@@ -750,7 +755,11 @@ object Strings {
             ambientTempTip = "Le pointage s'adapte à la température, au mélange de farines et à l'hydratation : ~5h00 à 22°C en campagne, plus court au chaud ou riche en seigle.",
             toastTempFromSensor = { temp -> "Capteur ambiant : $temp" },
             toastTempFromWeather = { outdoor, kitchen -> "Extérieur $outdoor • cuisine estimée $kitchen" },
-            toastTempUnavailable = "Impossible d'estimer la température. Ajustez manuellement."
+            toastTempUnavailable = "Impossible d'estimer la température. Ajustez manuellement.",
+            bakeOneLoafBtn = { rem -> "Cuire 1 pain • $rem au frigo" },
+            bakeAllLoavesBtn = { total -> "Cuire les $total pains ensemble" },
+            fridgeLoavesBadge = { n -> "$n pains au frigo" },
+            toastLoafSplitToOven = { rem -> "1 pain prêt au four • $rem restent au frigo." }
         )
     )
 
@@ -1096,7 +1105,11 @@ object Strings {
             ambientTempTip = "Bulk fermentation adapts to temperature, flour blend, and hydration: ~5h00 at 22°C for Classic Country, faster when warmer or higher in rye and hydration.",
             toastTempFromSensor = { temp -> "Ambient sensor: $temp" },
             toastTempFromWeather = { outdoor, kitchen -> "Outside $outdoor • est. kitchen $kitchen" },
-            toastTempUnavailable = "Could not detect temperature. Adjust manually."
+            toastTempUnavailable = "Could not detect temperature. Adjust manually.",
+            bakeOneLoafBtn = { rem -> "Bake 1 loaf • $rem stay in fridge" },
+            bakeAllLoavesBtn = { total -> "Bake all $total loaves together" },
+            fridgeLoavesBadge = { n -> "$n loaves in fridge" },
+            toastLoafSplitToOven = { rem -> "1 loaf ready for oven • $rem stay in fridge." }
         )
     )
 

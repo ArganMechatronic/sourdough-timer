@@ -142,6 +142,7 @@ fun TimerScreen(
     onProceedToFirstShaping: () -> Unit,
     onProceedToSecondShaping: () -> Unit,
     onPutInFridge: () -> Unit,
+    onBakeOneLoaf: () -> Unit = {},
     onStartBaking: () -> Unit,
     onProceedToCooling: () -> Unit,
     onFinishBake: () -> Unit,
@@ -301,6 +302,7 @@ fun TimerScreen(
                         singleLoafGrams = ingredients.singleLoafDoughWeightGrams,
                         totalPrepMs = state.totalBakePrepMs(nowMs),
                         onPutInFridge = onPutInFridge,
+                        onBakeOneLoaf = onBakeOneLoaf,
                         onStartBaking = onStartBaking,
                         onResetClick = onResetClick
                     )
@@ -472,8 +474,13 @@ private fun BakeSwitcherBar(
                             color = colors.text,
                             maxLines = 1
                         )
+                        val batchMeta = if (bake.loafCount > 1) {
+                            "${bake.flourGrams}g • ${bake.loafCount}× • $liveSnippet"
+                        } else {
+                            "${bake.flourGrams}g • $liveSnippet"
+                        }
                         Text(
-                            text = "${bake.flourGrams}g • $liveSnippet",
+                            text = batchMeta,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -1938,6 +1945,7 @@ private fun ColdProofChronometerCard(
     singleLoafGrams: Int,
     totalPrepMs: Long,
     onPutInFridge: () -> Unit,
+    onBakeOneLoaf: () -> Unit,
     onStartBaking: () -> Unit,
     onResetClick: () -> Unit
 ) {
@@ -2040,29 +2048,77 @@ private fun ColdProofChronometerCard(
                     )
                 }
 
-                Button(
-                    onClick = onStartBaking,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                if (loafCount > 1) {
                     Text(
-                        text = strings.startBakingBtn,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        text = strings.extras.fridgeLoavesBadge(loafCount),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.accent
                     )
+
+                    Button(
+                        onClick = onBakeOneLoaf,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.extras.bakeOneLoafBtn(loafCount - 1),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(
+                        onClick = onStartBaking,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = strings.extras.bakeAllLoavesBtn(loafCount),
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onStartBaking,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.startBakingBtn,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             } else {
                 // Waiting in Banneton before putting in the fridge

@@ -46,6 +46,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 sealed interface ServerHealthUiState {
     data object Idle : ServerHealthUiState
@@ -137,6 +138,80 @@ internal object BakeSessionTransitions {
             checkedIds = emptySet(),
             triggeredIds = emptySet(),
             activeAlertId = null
+        )
+    }
+
+    /**
+     * Splits 1 loaf out of a multi-loaf batch in [BakeStage.COLD_PROOF] into a dedicated
+     * [BakeStage.BAKING] session so the remaining `loafCount - 1` loaves stay live on the
+     * fridge chronometer and each loaf records its own cold-proof duration, oven timer,
+     * cooling timer, and photo in SQLite without double-counting flour weight.
+     */
+    fun splitOneLoafToBaking(
+        state: SourdoughState,
+        bakeId: String,
+        nowMs: Long
+    ): SourdoughState? {
+        val list = state.safeBakes
+        if (list.size >= BakeSession.MAX_CONCURRENT_BAKES) return null
+        val source = list.firstOrNull { it.id == bakeId } ?: return null
+        if (source.bakeStage != BakeStage.COLD_PROOF || source.loafCount <= 1) return null
+
+        val singleFlour = ScalingCalculator.clampFlourGrams(
+            (source.flourGrams.toDouble() / source.loafCount).roundToInt()
+        )
+        val remainingFlour = ScalingCalculator.clampFlourGrams(
+            (source.flourGrams - singleFlour).coerceAtLeast(ScalingCalculator.MIN_FLOUR_GRAMS)
+        )
+        val remainingLoaves = (source.loafCount - 1).coerceAtLeast(1)
+
+        val fridgeElapsed = source.fridgeElapsedMs(nowMs)
+        val coldProofMin = (fridgeElapsed / 60_000L).toInt().coerceAtLeast(0)
+        val nextSlot = BakeSession.allocateNextSlot(list)
+        val childId = "bake-${UUID.randomUUID()}"
+
+        val updatedSource = source.copy(
+            flourGrams = remainingFlour,
+            loafCount = remainingLoaves
+        )
+
+        val childLoaf = BakeSession(
+            id = childId,
+            slot = nextSlot,
+            name = source.name.trim(),
+            createdAtMs = nowMs,
+            flourGrams = singleFlour,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            ovenPhase = OvenPhase.CLOSED,
+            fridgeStartTimestamp = null,
+            accumulatedPrepMs = source.accumulatedPrepMs + fridgeElapsed,
+            checkedIngredients = source.checkedIngredients,
+            status = TimerStatus.IDLE,
+            startTimestamp = null,
+            pausedElapsedMs = 0L,
+            checkedIds = emptySet(),
+            triggeredIds = emptySet(),
+            activeAlertId = null,
+            serverUuid = UUID.randomUUID().toString(),
+            syncStatus = BakeSyncStatus.IDLE,
+            lastSyncError = null,
+            flourMix = source.flourMix,
+            localPhotoPath = null,
+            photoSynced = false,
+            completedFoldCount = source.completedFoldCount,
+            autolyseActualMinutes = source.autolyseActualMinutes,
+            bulkActualMinutes = source.bulkActualMinutes,
+            coldProofActualMinutes = coldProofMin,
+            bakeActualMinutes = 0,
+            coolingActualMinutes = 0,
+            ambientTempC = source.ambientTempC
+        )
+
+        val updatedList = list.map { if (it.id == source.id) updatedSource else it } + childLoaf
+        return state.copy(
+            bakes = updatedList,
+            activeBakeId = childId
         )
     }
 
@@ -1173,6 +1248,41 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
             syncOngoingBakeNotification(updated, now)
             launch { syncBakeInternal(activeBake.id, showToast = false) }
+        }
+    }
+
+    fun bakeOneLoafFromFridge() {
+        val current = state.value
+        val activeBake = current.activeBake
+        if (activeBake.bakeStage != BakeStage.COLD_PROOF) return
+        if (activeBake.loafCount <= 1) {
+            startBaking()
+            return
+        }
+        val tr = Strings.forLang(current.lang)
+        if (current.safeBakes.size >= BakeSession.MAX_CONCURRENT_BAKES) {
+            emitToast(tr.toastMaxBakes)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            var remainingAfterSplit = 0
+            var spawnedId: String? = null
+            val updated = dataStore.updateState { s ->
+                val split = BakeSessionTransitions.splitOneLoafToBaking(s, activeBake.id, now)
+                    ?: return@updateState s
+                spawnedId = split.activeBakeId
+                remainingAfterSplit = split.findBake(activeBake.id)?.loafCount ?: 0
+                split
+            }
+            if (spawnedId != null) {
+                syncOngoingBakeNotification(updated, now)
+                emitToast(tr.extras.toastLoafSplitToOven(remainingAfterSplit))
+                launch { syncBakeInternal(spawnedId!!, showToast = false) }
+            } else {
+                emitToast(tr.toastMaxBakes)
+            }
         }
     }
 
