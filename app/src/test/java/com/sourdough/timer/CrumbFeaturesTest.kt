@@ -514,6 +514,22 @@ class CrumbFeaturesTest {
         assertNotEquals(DarkSourdoughColors.accent, ChristmasDarkSourdoughColors.accent)
     }
 
+    @Test
+    fun photoStorageHelperDoesNotAbortOnInJustDecodeBoundsNullReturn() {
+        val mainDir = locateAppMainDir()
+        val photoHelperSrc = File(mainDir, "java/com/sourdough/timer/ui/PhotoStorageHelper.kt").readText()
+        // BitmapFactory.decodeStream with inJustDecodeBounds=true always returns null;
+        // must not chain `?: return@withContext null` directly onto its `.use { decodeStream(...) }` block.
+        assertFalse(
+            "PhotoStorageHelper must not return null directly from inJustDecodeBounds decodeStream",
+            Regex("""decodeStream\([^)]*boundsOpts\)\s*\}\s*\?:\s*return""").containsMatchIn(photoHelperSrc)
+        )
+        assertTrue(
+            "PhotoStorageHelper should include Android P+ ImageDecoder fallback for HEIF/Ultra-HDR",
+            photoHelperSrc.contains("ImageDecoder.decodeBitmap")
+        )
+    }
+
     private fun extractWhiteSlashPaths(vectorFile: File): List<String> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(vectorFile)
         val paths = doc.getElementsByTagName("path")

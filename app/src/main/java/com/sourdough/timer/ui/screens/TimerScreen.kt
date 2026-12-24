@@ -3349,7 +3349,9 @@ private fun CompletedBakeCard(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = strings.extras.photoPreviewTitle,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
                             )
                         } else {
                             Icon(

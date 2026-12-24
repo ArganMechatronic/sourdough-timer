@@ -3,9 +3,11 @@ package com.sourdough.timer.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +27,7 @@ object PhotoStorageHelper {
         val safeId = sanitizeFileSegment(serverUuid)
         val cacheDir = File(context.cacheDir, CAMERA_CAPTURES_DIR).apply { mkdirs() }
         val tempFile = File(cacheDir, "capture_${safeId}_${System.currentTimeMillis()}.jpg")
+        runCatching { if (!tempFile.exists()) tempFile.createNewFile() }
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -38,37 +41,19 @@ object PhotoStorageHelper {
         sourceUri: Uri,
         serverUuid: String
     ): String? = withContext(Dispatchers.IO) {
-        val boundsOpts = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        context.contentResolver.openInputStream(sourceUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
-        } ?: return@withContext null
-
-        val rawWidth = boundsOpts.outWidth
-        val rawHeight = boundsOpts.outHeight
-        if (rawWidth <= 0 || rawHeight <= 0) {
-            return@withContext null
-        }
-
-        val sampleSize = calculateInSampleSize(rawWidth, rawHeight, MAX_IMAGE_EDGE_PX)
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return@withContext null
-
-        val orientation = readExifOrientation(context, sourceUri)
-        val oriented = applyExifOrientationAndScale(decoded, orientation, MAX_IMAGE_EDGE_PX)
-
-        val photosDir = File(context.filesDir, BAKE_PHOTOS_DIR).apply { mkdirs() }
-        val safeId = sanitizeFileSegment(serverUuid)
-        val destFile = File(photosDir, "$safeId.jpg")
-        val tmpDest = File(photosDir, "$safeId.jpg.tmp")
-
+        var decoded: Bitmap? = null
+        var oriented: Bitmap? = null
         try {
+            val bitmapPair = decodeAndOrientBitmap(context, sourceUri, MAX_IMAGE_EDGE_PX)
+                ?: return@withContext null
+            decoded = bitmapPair.first
+            oriented = bitmapPair.second
+
+            val photosDir = File(context.filesDir, BAKE_PHOTOS_DIR).apply { mkdirs() }
+            val safeId = sanitizeFileSegment(serverUuid)
+            val destFile = File(photosDir, "$safeId.jpg")
+            val tmpDest = File(photosDir, "$safeId.jpg.tmp")
+
             FileOutputStream(tmpDest).use { out ->
                 val ok = oriented.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 out.flush()
@@ -85,14 +70,72 @@ object PhotoStorageHelper {
                 tmpDest.delete()
             }
             destFile.absolutePath
+        } catch (_: Throwable) {
+            null
         } finally {
-            if (oriented !== decoded && !oriented.isRecycled) {
+            if (oriented != null && oriented !== decoded && !oriented.isRecycled) {
                 oriented.recycle()
             }
-            if (!decoded.isRecycled) {
+            if (decoded != null && !decoded.isRecycled) {
                 decoded.recycle()
             }
         }
+    }
+
+    /**
+     * Decodes [sourceUri] safely using two-pass `BitmapFactory` (never relying on the null
+     * return value of `inJustDecodeBounds = true`), with an Android P+ `ImageDecoder` fallback
+     * for HEIF/Ultra-HDR captures.
+     */
+    private fun decodeAndOrientBitmap(
+        context: Context,
+        sourceUri: Uri,
+        maxEdgePx: Int
+    ): Pair<Bitmap, Bitmap>? {
+        val boundsOpts = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        val boundsOpened = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+            true
+        } ?: false
+
+        if (boundsOpened && boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
+            val sampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxEdgePx)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+            if (decoded != null) {
+                val orientation = readExifOrientation(context, sourceUri)
+                val oriented = applyExifOrientationAndScale(decoded, orientation, maxEdgePx)
+                return decoded to oriented
+            }
+        }
+
+        // Fallback for HEIF / Ultra-HDR / non-BitmapFactory formats on Android 9+ (API 28+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, sourceUri)
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val longest = max(w, h)
+                if (longest > maxEdgePx && longest > 0) {
+                    val ratio = maxEdgePx.toFloat() / longest.toFloat()
+                    decoder.setTargetSize(
+                        (w * ratio).roundToInt().coerceAtLeast(1),
+                        (h * ratio).roundToInt().coerceAtLeast(1)
+                    )
+                }
+            }
+            return bitmap to bitmap
+        }
+
+        return null
     }
 
     suspend fun readPhotoBytes(path: String?): ByteArray? = withContext(Dispatchers.IO) {
