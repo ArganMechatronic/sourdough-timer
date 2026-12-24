@@ -361,6 +361,7 @@ private fun SourdoughAppRoot(
                         onPutInFridge = viewModel::putInFridgeStartChronometer,
                         onBakeOneLoaf = viewModel::bakeOneLoafFromFridge,
                         onStartBaking = viewModel::startBaking,
+                        onAdjustOvenPhaseMinutes = viewModel::adjustOvenPhaseMinutes,
                         onProceedToCooling = viewModel::proceedToCooling,
                         onFinishBake = viewModel::finishBake,
                         onUnmuteSound = viewModel::unmuteSound,

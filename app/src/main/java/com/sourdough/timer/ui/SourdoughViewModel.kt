@@ -284,6 +284,54 @@ internal object BakeSessionTransitions {
         return bake.copy(flourMix = bake.flourMix.adjustHydration(deltaPct))
     }
 
+    /**
+     * Adjusts an oven phase duration by [deltaMin] (e.g. -1 or +1 min).
+     * Works both before starting (`IDLE`) and live during baking (`RUNNING` / `PAUSED`),
+     * preventing a running phase from shrinking below `elapsedInPhase + 1 min`.
+     */
+    fun adjustOvenPhaseMinutes(
+        bake: BakeSession,
+        phase: OvenPhase,
+        deltaMin: Int,
+        nowMs: Long
+    ): BakeSession {
+        if (bake.bakeStage != BakeStage.BAKING || bake.status == TimerStatus.FINISHED || deltaMin == 0) {
+            return bake
+        }
+        val baseTimings = ScalingCalculator.timings(
+            flourGrams = bake.flourGrams,
+            loafCount = bake.loafCount,
+            ambientTempC = bake.ambientTempC,
+            flourMix = bake.flourMix
+        )
+        val currentTimings = bake.currentTimings()
+        val currentMinutes = currentTimings.ovenDurationMinutes(phase)
+        val baseMinutes = baseTimings.ovenDurationMinutes(phase)
+
+        var minAllowed = ScalingCalculator.MIN_OVEN_PHASE_MINUTES
+        if (bake.status == TimerStatus.RUNNING || bake.status == TimerStatus.PAUSED) {
+            val elapsedMs = bake.currentStageElapsedMs(nowMs)
+            val phaseStartMs = currentTimings.ovenPhaseStartOffsetMs(phase)
+            if (elapsedMs >= phaseStartMs) {
+                val elapsedInPhaseMs = (elapsedMs - phaseStartMs).coerceAtLeast(0L)
+                val minForRemaining = ((elapsedInPhaseMs / 60_000L).toInt() + 1)
+                    .coerceAtLeast(ScalingCalculator.MIN_OVEN_PHASE_MINUTES)
+                minAllowed = maxOf(minAllowed, minForRemaining)
+            }
+        }
+
+        val targetMinutes = (currentMinutes + deltaMin)
+            .coerceIn(minAllowed, ScalingCalculator.MAX_OVEN_PHASE_MINUTES)
+        if (targetMinutes == currentMinutes) return bake
+
+        val newDelta = targetMinutes - baseMinutes
+        return when (phase) {
+            OvenPhase.CLOSED -> bake.copy(ovenClosedDeltaMin = newDelta)
+            OvenPhase.OPEN -> bake.copy(ovenOpenDeltaMin = newDelta)
+            OvenPhase.UPSIDE_DOWN -> bake.copy(ovenUpsideDownDeltaMin = newDelta)
+        }
+    }
+
     fun attachLoafPhoto(bake: BakeSession, localPhotoPath: String): BakeSession =
         bake.copy(localPhotoPath = localPhotoPath, photoSynced = false)
 
@@ -1248,6 +1296,23 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
             syncOngoingBakeNotification(updated, now)
             launch { syncBakeInternal(activeBake.id, showToast = false) }
+        }
+    }
+
+    fun adjustOvenPhaseMinutes(phase: OvenPhase, deltaMin: Int) {
+        val activeBake = state.value.activeBake
+        if (activeBake.bakeStage != BakeStage.BAKING || activeBake.status == TimerStatus.FINISHED) return
+        val now = System.currentTimeMillis()
+
+        viewModelScope.launch {
+            val updated = persistSessionChange(activeBake.id) { b ->
+                BakeSessionTransitions.adjustOvenPhaseMinutes(b, phase, deltaMin, now)
+            }
+            val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+            if (updatedBake.status == TimerStatus.RUNNING) {
+                alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
+            }
+            syncOngoingBakeNotification(updated, now)
         }
     }
 

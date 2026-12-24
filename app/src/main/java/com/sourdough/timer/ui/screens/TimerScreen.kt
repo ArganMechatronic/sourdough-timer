@@ -144,6 +144,7 @@ fun TimerScreen(
     onPutInFridge: () -> Unit,
     onBakeOneLoaf: () -> Unit = {},
     onStartBaking: () -> Unit,
+    onAdjustOvenPhaseMinutes: (OvenPhase, Int) -> Unit = { _, _ -> },
     onProceedToCooling: () -> Unit,
     onFinishBake: () -> Unit,
     onUnmuteSound: () -> Unit,
@@ -160,7 +161,15 @@ fun TimerScreen(
         viewedStage = activeBake.bakeStage
     }
 
-    val timings = remember(state.flourGrams, state.loafCount, state.ambientTempC, state.flourMix) {
+    val timings = remember(
+        state.flourGrams,
+        state.loafCount,
+        state.ambientTempC,
+        state.flourMix,
+        activeBake.ovenClosedDeltaMin,
+        activeBake.ovenOpenDeltaMin,
+        activeBake.ovenUpsideDownDeltaMin
+    ) {
         state.currentTimings()
     }
     val ingredients = remember(state.flourGrams, state.loafCount, state.flourMix) {
@@ -320,6 +329,7 @@ fun TimerScreen(
                         baseStartTs = baseStartTs,
                         progressFraction = progressFraction,
                         onStartPause = onStartPause,
+                        onAdjustOvenPhaseMinutes = onAdjustOvenPhaseMinutes,
                         onProceedToCooling = onProceedToCooling,
                         onUnmuteSound = onUnmuteSound,
                         onResetClick = onResetClick
@@ -2221,19 +2231,36 @@ private fun OvenBakingCard(
     baseStartTs: Long,
     progressFraction: Float,
     onStartPause: () -> Unit,
+    onAdjustOvenPhaseMinutes: (OvenPhase, Int) -> Unit,
     onProceedToCooling: () -> Unit,
     onUnmuteSound: () -> Unit,
     onResetClick: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
-    val phase = state.currentOvenPhase(nowMs)
+    var selectedIdlePhase by remember { mutableStateOf(OvenPhase.CLOSED) }
+    val activePhase = state.currentOvenPhase(nowMs)
+    val phase = if (state.status == TimerStatus.IDLE) selectedIdlePhase else activePhase
     val phaseMin = timings.ovenDurationMinutes(phase)
     val phaseTemp = timings.ovenTempC(phase)
+    val phaseStartOffsetMs = timings.ovenPhaseStartOffsetMs(phase)
     val phaseEndOffsetMs = timings.ovenPhaseEndOffsetMs(phase)
-    val phaseRemainingMs = (phaseEndOffsetMs - elapsedMs).coerceAtLeast(0L)
+    val phaseRemainingMs = if (state.status == TimerStatus.IDLE) {
+        timings.ovenDurationMs(phase)
+    } else {
+        (phaseEndOffsetMs - elapsedMs).coerceAtLeast(0L)
+    }
     val totalRemainingBakeMs = (timings.totalBakingDurationMs - elapsedMs).coerceAtLeast(0L)
     val overtimeMs = state.ovenOvertimeMs(nowMs)
     val isFinished = state.status == TimerStatus.FINISHED
+    val canDecreasePhaseMin = if (state.status == TimerStatus.IDLE) {
+        phaseMin > ScalingCalculator.MIN_OVEN_PHASE_MINUTES
+    } else {
+        val elapsedInPhase = (elapsedMs - phaseStartOffsetMs).coerceAtLeast(0L)
+        val minAllowed = ((elapsedInPhase / 60_000L).toInt() + 1)
+            .coerceAtLeast(ScalingCalculator.MIN_OVEN_PHASE_MINUTES)
+        phaseMin > minAllowed
+    }
+    val canIncreasePhaseMin = phaseMin < ScalingCalculator.MAX_OVEN_PHASE_MINUTES
     var showPauseConfirmDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showScoringDialog by remember { mutableStateOf(false) }
@@ -2347,10 +2374,10 @@ private fun OvenBakingCard(
                     Triple(OvenPhase.OPEN, strings.ovenPhaseOpenChip, "${timings.openOvenMinutes}m"),
                     Triple(OvenPhase.UPSIDE_DOWN, strings.ovenPhaseUpsideDownChip, "${timings.upsideDownMinutes}m")
                 )
-                val currentIdx = phases.indexOfFirst { it.first == phase }
+                val currentIdx = phases.indexOfFirst { it.first == activePhase }
                 phases.forEachIndexed { idx, (p, label, minTxt) ->
-                    val isDone = idx < currentIdx || isFinished
-                    val isCurrent = idx == currentIdx && !isFinished
+                    val isDone = (state.status != TimerStatus.IDLE && idx < currentIdx) || isFinished
+                    val isCurrent = p == phase && !isFinished
                     val bg = when {
                         isDone -> colors.successSoft
                         isCurrent -> colors.accentSoft
@@ -2370,7 +2397,16 @@ private fun OvenBakingCard(
                         shape = RoundedCornerShape(10.dp),
                         color = bg,
                         border = BorderStroke(1.dp, border),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .then(
+                                if (state.status == TimerStatus.IDLE) {
+                                    Modifier.clickable { selectedIdlePhase = p }
+                                } else {
+                                    Modifier
+                                }
+                            )
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
@@ -2428,6 +2464,51 @@ private fun OvenBakingCard(
                 style = MaterialTheme.typography.displayLarge,
                 color = if (isFinished) colors.alert else colors.text
             )
+
+            if (!isFinished) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { onAdjustOvenPhaseMinutes(phase, -1) },
+                        enabled = canDecreasePhaseMin,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.background,
+                            contentColor = colors.text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = "-1 min",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { onAdjustOvenPhaseMinutes(phase, 1) },
+                        enabled = canIncreasePhaseMin,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.background,
+                            contentColor = colors.text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(
+                            text = "+1 min",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
 
             if (isFinished) {
                 Surface(

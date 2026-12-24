@@ -32,7 +32,10 @@ data class BakeSession(
     val coldProofActualMinutes: Int = 0,
     val bakeActualMinutes: Int = 0,
     val coolingActualMinutes: Int = 0,
-    val ambientTempC: Double = ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
+    val ambientTempC: Double = ScalingCalculator.DEFAULT_AMBIENT_TEMP_C,
+    val ovenClosedDeltaMin: Int = 0,
+    val ovenOpenDeltaMin: Int = 0,
+    val ovenUpsideDownDeltaMin: Int = 0
 ) {
     val scale: Int get() = if (loafCount >= 2) 2 else 1
 
@@ -86,11 +89,21 @@ data class BakeSession(
         bulkActualMinutes = 0,
         coldProofActualMinutes = 0,
         bakeActualMinutes = 0,
-        coolingActualMinutes = 0
+        coolingActualMinutes = 0,
+        ovenClosedDeltaMin = 0,
+        ovenOpenDeltaMin = 0,
+        ovenUpsideDownDeltaMin = 0
     )
 
-    fun currentTimings(): ScaledTimings =
-        ScalingCalculator.timings(flourGrams, loafCount, ambientTempC, flourMix)
+    fun currentTimings(): ScaledTimings = ScalingCalculator.timings(
+        flourGrams = flourGrams,
+        loafCount = loafCount,
+        ambientTempC = ambientTempC,
+        flourMix = flourMix,
+        ovenClosedDeltaMin = ovenClosedDeltaMin,
+        ovenOpenDeltaMin = ovenOpenDeltaMin,
+        ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
+    )
 
     fun currentIngredients(): ScaledIngredients =
         ScalingCalculator.ingredients(flourGrams, loafCount, flourMix)
@@ -350,7 +363,10 @@ object BakeExtrasCodec {
         val coldProofActualMinutes: Int,
         val bakeActualMinutes: Int,
         val coolingActualMinutes: Int,
-        val ambientTempC: Double
+        val ambientTempC: Double,
+        val ovenClosedDeltaMin: Int,
+        val ovenOpenDeltaMin: Int,
+        val ovenUpsideDownDeltaMin: Int
     )
 
     fun encode(bakes: List<BakeSession>): String {
@@ -377,7 +393,10 @@ object BakeExtrasCodec {
                 b.coldProofActualMinutes.coerceAtLeast(0).toString(),
                 b.bakeActualMinutes.coerceAtLeast(0).toString(),
                 b.coolingActualMinutes.coerceAtLeast(0).toString(),
-                ScalingCalculator.clampAmbientTempC(b.ambientTempC).toString()
+                ScalingCalculator.clampAmbientTempC(b.ambientTempC).toString(),
+                b.ovenClosedDeltaMin.toString(),
+                b.ovenOpenDeltaMin.toString(),
+                b.ovenUpsideDownDeltaMin.toString()
             ).joinToString(FIELD_SEP)
         }
     }
@@ -398,7 +417,10 @@ object BakeExtrasCodec {
                 coldProofActualMinutes = extras.coldProofActualMinutes,
                 bakeActualMinutes = extras.bakeActualMinutes,
                 coolingActualMinutes = extras.coolingActualMinutes,
-                ambientTempC = extras.ambientTempC
+                ambientTempC = extras.ambientTempC,
+                ovenClosedDeltaMin = extras.ovenClosedDeltaMin,
+                ovenOpenDeltaMin = extras.ovenOpenDeltaMin,
+                ovenUpsideDownDeltaMin = extras.ovenUpsideDownDeltaMin
             )
         }
     }
@@ -456,6 +478,9 @@ object BakeExtrasCodec {
             } else {
                 ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
             }
+            val ovenClosedDelta = if (parts.size > 18) parts[18].toIntOrNull() ?: 0 else 0
+            val ovenOpenDelta = if (parts.size > 19) parts[19].toIntOrNull() ?: 0 else 0
+            val ovenUpsideDelta = if (parts.size > 20) parts[20].toIntOrNull() ?: 0 else 0
 
             result[id] = DecodedExtras(
                 flourMix = mix,
@@ -467,7 +492,10 @@ object BakeExtrasCodec {
                 coldProofActualMinutes = coldProofMin,
                 bakeActualMinutes = bakeMin,
                 coolingActualMinutes = coolingMin,
-                ambientTempC = ambientTempC
+                ambientTempC = ambientTempC,
+                ovenClosedDeltaMin = ovenClosedDelta,
+                ovenOpenDeltaMin = ovenOpenDelta,
+                ovenUpsideDownDeltaMin = ovenUpsideDelta
             )
         }
         return result

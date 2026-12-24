@@ -4,6 +4,7 @@ import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeExtrasCodec
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeSessionCodec
 import com.sourdough.timer.data.BakeStage
@@ -259,5 +260,52 @@ class MultiBakeTest {
         assertEquals(1, s3b.findBake("batch-3")!!.loafCount)
         // Cannot split once down to 1 loaf
         assertNull(BakeSessionTransitions.splitOneLoafToBaking(s3b, "batch-3", tLoaf2))
+    }
+
+    @Test
+    fun ovenPhaseMinuteAdjustmentWorksIdleAndLiveAndPersistsInBakeExtras() {
+        val t0 = 1_700_000_000_000L
+        val idleOven = BakeSession(
+            id = "oven-1",
+            flourGrams = 500,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            status = TimerStatus.IDLE
+        )
+        assertEquals(20, idleOven.currentTimings().closedOvenMinutes)
+        assertEquals(20, idleOven.currentTimings().openOvenMinutes)
+        assertEquals(10, idleOven.currentTimings().upsideDownMinutes)
+        assertEquals(50, idleOven.currentTimings().totalBakingMinutes)
+
+        // Adjust all 3 phases while IDLE
+        val adjusted = idleOven
+            .let { BakeSessionTransitions.adjustOvenPhaseMinutes(it, OvenPhase.CLOSED, 2, t0) }
+            .let { BakeSessionTransitions.adjustOvenPhaseMinutes(it, OvenPhase.OPEN, -1, t0) }
+            .let { BakeSessionTransitions.adjustOvenPhaseMinutes(it, OvenPhase.UPSIDE_DOWN, 1, t0) }
+        assertEquals(22, adjusted.currentTimings().closedOvenMinutes)
+        assertEquals(19, adjusted.currentTimings().openOvenMinutes)
+        assertEquals(11, adjusted.currentTimings().upsideDownMinutes)
+        assertEquals(52, adjusted.currentTimings().totalBakingMinutes)
+
+        // Round-trip via BakeExtrasCodec
+        val encoded = BakeExtrasCodec.encode(listOf(adjusted))
+        val hydrated = BakeExtrasCodec.hydrate(listOf(BakeSession(id = "oven-1", bakeStage = BakeStage.BAKING)), encoded).first()
+        assertEquals(2, hydrated.ovenClosedDeltaMin)
+        assertEquals(-1, hydrated.ovenOpenDeltaMin)
+        assertEquals(1, hydrated.ovenUpsideDownDeltaMin)
+        assertEquals(52, hydrated.currentTimings().totalBakingMinutes)
+
+        // Live adjustment while RUNNING in OPEN phase: elapsed = 22m + 18m30s (30s left in 19m OPEN)
+        val runningOpen = hydrated.copy(
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0 - (22 * 60_000L + 18 * 60_000L + 30_000L)
+        )
+        // Cannot shrink OPEN below elapsed+1m (19m)
+        val cannotShrink = BakeSessionTransitions.adjustOvenPhaseMinutes(runningOpen, OvenPhase.OPEN, -1, t0)
+        assertEquals(19, cannotShrink.currentTimings().openOvenMinutes)
+        // Can extend OPEN by +1m to 20m
+        val extended = BakeSessionTransitions.adjustOvenPhaseMinutes(runningOpen, OvenPhase.OPEN, 1, t0)
+        assertEquals(20, extended.currentTimings().openOvenMinutes)
+        assertEquals(53, extended.currentTimings().totalBakingMinutes)
     }
 }

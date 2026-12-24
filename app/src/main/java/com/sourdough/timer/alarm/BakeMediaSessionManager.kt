@@ -232,7 +232,7 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.BAKING -> {
-            val tm = ScalingCalculator.timings(bake.flourGrams, bake.loafCount)
+            val tm = bake.currentTimings()
             val totalMs = tm.totalBakingDurationMs
             if (bake.status == TimerStatus.IDLE) {
                 return OngoingBakeSummary(

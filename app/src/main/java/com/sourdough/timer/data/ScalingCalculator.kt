@@ -112,6 +112,8 @@ object ScalingCalculator {
     const val Q10_FERMENTATION = 2.3
     const val MIN_BULK_MINUTES = 150
     const val MAX_BULK_MINUTES = 540
+    const val MIN_OVEN_PHASE_MINUTES = 1
+    const val MAX_OVEN_PHASE_MINUTES = 60
     private const val REF_GRAIN_ACTIVITY = 46.0 * 0.7 + 8.0 * 2.8 // Classic Country (46% wholemeal, 8% rye)
     private const val REF_HYDRATION_PCT = 72.0
 
@@ -333,7 +335,10 @@ object ScalingCalculator {
         flourGrams: Int,
         loafCount: Int = DEFAULT_LOAF_COUNT,
         ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C,
-        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT,
+        ovenClosedDeltaMin: Int = 0,
+        ovenOpenDeltaMin: Int = 0,
+        ovenUpsideDownDeltaMin: Int = 0
     ): ScaledTimings {
         val clampedFlour = clampFlourGrams(flourGrams)
         val clampedLoaves = clampLoafCount(loafCount)
@@ -351,13 +356,19 @@ object ScalingCalculator {
         }
         val firstShapingMinutes = (20 + ((loafWeightRatio - 1.0) * 4.0).roundToInt()).coerceIn(15, 30)
 
-        val closedOvenMinutes = (20.0 + (loafWeightRatio - 1.0) * 8.0).roundToInt().coerceIn(15, 32)
+        val baseClosedOvenMinutes = (20.0 + (loafWeightRatio - 1.0) * 8.0).roundToInt().coerceIn(15, 32)
+        val closedOvenMinutes = (baseClosedOvenMinutes + ovenClosedDeltaMin)
+            .coerceIn(MIN_OVEN_PHASE_MINUTES, MAX_OVEN_PHASE_MINUTES)
         val closedOvenTempC = if (loafWeightRatio >= 1.6) 250 else 260
 
-        val openOvenMinutes = (20.0 + (loafWeightRatio - 1.0) * 10.0).roundToInt().coerceIn(15, 35)
+        val baseOpenOvenMinutes = (20.0 + (loafWeightRatio - 1.0) * 10.0).roundToInt().coerceIn(15, 35)
+        val openOvenMinutes = (baseOpenOvenMinutes + ovenOpenDeltaMin)
+            .coerceIn(MIN_OVEN_PHASE_MINUTES, MAX_OVEN_PHASE_MINUTES)
         val openOvenTempC = if (loafWeightRatio >= 1.4) 230 else 240
 
-        val upsideDownMinutes = (10.0 + (loafWeightRatio - 1.0) * 4.0).roundToInt().coerceIn(7, 15)
+        val baseUpsideDownMinutes = (10.0 + (loafWeightRatio - 1.0) * 4.0).roundToInt().coerceIn(7, 15)
+        val upsideDownMinutes = (baseUpsideDownMinutes + ovenUpsideDownDeltaMin)
+            .coerceIn(MIN_OVEN_PHASE_MINUTES, MAX_OVEN_PHASE_MINUTES)
         val upsideDownTempC = if (loafWeightRatio >= 1.4) 220 else 230
         val coolingMinutes = (60.0 + (loafWeightRatio - 1.0) * 20.0).roundToInt().coerceIn(45, 90)
 
