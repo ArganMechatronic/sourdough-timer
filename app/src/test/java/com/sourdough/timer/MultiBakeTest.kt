@@ -5,11 +5,14 @@ import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeExtrasCodec
+import com.sourdough.timer.data.BakeIngredientPayload
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeSessionCodec
 import com.sourdough.timer.data.BakeStage
 import com.sourdough.timer.data.FlourMixPreset
+import com.sourdough.timer.data.IngredientSkus
 import com.sourdough.timer.data.OvenPhase
+import com.sourdough.timer.data.PersistedBakeRecord
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
@@ -307,5 +310,88 @@ class MultiBakeTest {
         val extended = BakeSessionTransitions.adjustOvenPhaseMinutes(runningOpen, OvenPhase.OPEN, 1, t0)
         assertEquals(20, extended.currentTimings().openOvenMinutes)
         assertEquals(53, extended.currentTimings().totalBakingMinutes)
+    }
+
+    @Test
+    fun restoreActiveBakesFromServerReplacesBlankPlaceholderAndPreservesFridgeChronometerAndMix() {
+        val t0 = 1_700_000_000_000L
+        val fridgeStart = t0 - 15 * 3_600_000L
+        val blankInitial = SourdoughState(lang = AppLanguage.EN)
+
+        val completedLoaf = PersistedBakeRecord(
+            id = 3,
+            bakeUuid = "uuid-completed-1",
+            breadCooked = "First Christmas loaf",
+            date = "2026-12-24T18:42:17Z",
+            weightGrams = 1165,
+            prepTimeMinutes = 1256,
+            loafCount = 1,
+            createdAt = "2026-12-24T18:42:17Z",
+            flourGrams = 600,
+            bakeStage = "completed",
+            timerStatus = "finished"
+        )
+        val activeFridgeBatch = PersistedBakeRecord(
+            id = 6,
+            bakeUuid = "uuid-fridge-3",
+            breadCooked = "Christmas Batch",
+            date = "2026-12-24T19:03:00Z",
+            weightGrams = 3496,
+            prepTimeMinutes = 344,
+            loafCount = 3,
+            createdAt = "2026-12-24T19:03:00Z",
+            flourGrams = 1800,
+            bakeStage = "cold_proof",
+            ovenPhase = "closed",
+            timerStatus = "running",
+            accumulatedPrepMs = 344 * 60_000L,
+            fridgeStartMs = fridgeStart,
+            stageStartMs = fridgeStart,
+            presetId = "custom",
+            hydrationPct = 72.0,
+            completedFoldCount = 6,
+            autolyseMinutes = 20,
+            bulkMinutes = 304,
+            ingredients = listOf(
+                BakeIngredientPayload(IngredientSkus.FLOUR_WHEAT_WHITE, "flour", "White", 1062.0, 59.0, 59.0),
+                BakeIngredientPayload(IngredientSkus.FLOUR_WHEAT_WHOLEMEAL, "flour", "Wholemeal", 738.0, 41.0, 41.0)
+            )
+        )
+        val idlePrepStub = completedLoaf.copy(
+            id = 5,
+            bakeUuid = "uuid-idle-prep",
+            bakeStage = "preparation",
+            timerStatus = "idle"
+        )
+
+        val (restoredState, count) = BakeSessionTransitions.restoreActiveBakesFromServer(
+            state = blankInitial,
+            remoteBakes = listOf(completedLoaf, activeFridgeBatch, idlePrepStub),
+            nowMs = t0
+        )
+
+        assertEquals(1, count)
+        assertEquals(1, restoredState.safeBakes.size)
+        val restored = restoredState.activeBake
+        assertEquals("uuid-fridge-3", restored.serverUuid)
+        assertEquals("Christmas Batch", restored.name)
+        assertEquals(1800, restored.flourGrams)
+        assertEquals(3, restored.loafCount)
+        assertEquals(BakeStage.COLD_PROOF, restored.bakeStage)
+        assertEquals(TimerStatus.RUNNING, restored.status)
+        assertEquals(fridgeStart, restored.fridgeStartTimestamp)
+        assertEquals(59, restored.flourMix.whiteWheatPct)
+        assertEquals(41, restored.flourMix.wholemealPct)
+        assertEquals(0, restored.flourMix.ryePct)
+        assertEquals(6, restored.completedFoldCount)
+
+        // Running restore a second time deduplicates by serverUuid (0 added)
+        val (secondState, secondCount) = BakeSessionTransitions.restoreActiveBakesFromServer(
+            state = restoredState,
+            remoteBakes = listOf(completedLoaf, activeFridgeBatch),
+            nowMs = t0
+        )
+        assertEquals(0, secondCount)
+        assertEquals(1, secondState.safeBakes.size)
     }
 }

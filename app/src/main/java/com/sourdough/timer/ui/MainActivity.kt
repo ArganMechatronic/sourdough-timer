@@ -283,6 +283,7 @@ private fun SourdoughAppRoot(
                         onCheckServerHealth = viewModel::checkServerHealth,
                         onSaveServerUrl = viewModel::updateServerBaseUrl,
                         onSyncAllBakes = viewModel::syncAllBakes,
+                        onRestoreActiveBakes = viewModel::restoreActiveBakesFromServer,
                         onOpenStats = {
                             showStatsScreen = true
                             viewModel.loadStats()

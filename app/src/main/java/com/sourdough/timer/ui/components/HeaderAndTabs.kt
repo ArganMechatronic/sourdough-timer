@@ -97,6 +97,7 @@ fun AppHeader(
     onCheckServerHealth: (String?) -> Unit,
     onSaveServerUrl: (String) -> Unit,
     onSyncAllBakes: () -> Unit,
+    onRestoreActiveBakes: (String?) -> Unit = {},
     onOpenStats: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -196,6 +197,11 @@ fun AppHeader(
             healthState = serverHealthState,
             onTestConnection = onCheckServerHealth,
             onSyncAllBakes = onSyncAllBakes,
+            onRestoreActiveBakes = { url ->
+                showServerDialog = false
+                onSaveServerUrl(url)
+                onRestoreActiveBakes(url)
+            },
             onSave = { newUrl ->
                 showServerDialog = false
                 onSaveServerUrl(newUrl)
@@ -760,6 +766,7 @@ private fun ServerSettingsDialog(
     healthState: ServerHealthUiState,
     onTestConnection: (String?) -> Unit,
     onSyncAllBakes: () -> Unit,
+    onRestoreActiveBakes: (String) -> Unit,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -875,6 +882,26 @@ private fun ServerSettingsDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = { onRestoreActiveBakes(urlText) },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.background,
+                        contentColor = colors.text
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = strings.extras.serverRestoreActiveBtn,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         },

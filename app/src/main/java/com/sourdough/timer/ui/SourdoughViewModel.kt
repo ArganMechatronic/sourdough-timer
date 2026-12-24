@@ -22,9 +22,13 @@ import com.sourdough.timer.data.BakeSyncRepository
 import com.sourdough.timer.data.BakeSyncResult
 import com.sourdough.timer.data.BakeSyncStatus
 import com.sourdough.timer.data.FlourAdjustTarget
+import com.sourdough.timer.data.FlourMixConfig
 import com.sourdough.timer.data.FlourMixPreset
+import com.sourdough.timer.data.IngredientSkus
 import com.sourdough.timer.data.OvenPhase
+import com.sourdough.timer.data.PersistedBakeRecord
 import com.sourdough.timer.data.ScalingCalculator
+import com.sourdough.timer.data.SeedAddition
 import com.sourdough.timer.data.SeedType
 import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.ThemeMode
@@ -329,6 +333,144 @@ internal object BakeSessionTransitions {
             OvenPhase.CLOSED -> bake.copy(ovenClosedDeltaMin = newDelta)
             OvenPhase.OPEN -> bake.copy(ovenOpenDeltaMin = newDelta)
             OvenPhase.UPSIDE_DOWN -> bake.copy(ovenUpsideDownDeltaMin = newDelta)
+        }
+    }
+
+    /**
+     * Merges unfinished/in-progress bakes fetched from `sourdough-server` into local state,
+     * deduplicating by `serverUuid` and replacing a lone blank idle placeholder bake.
+     * Returns `(updatedState, restoredCount)`.
+     */
+    fun restoreActiveBakesFromServer(
+        state: SourdoughState,
+        remoteBakes: List<PersistedBakeRecord>,
+        nowMs: Long
+    ): Pair<SourdoughState, Int> {
+        val unfinished = remoteBakes.filter { rec ->
+            val stage = BakeStage.fromCode(rec.bakeStage)
+            val status = TimerStatus.fromCode(rec.timerStatus)
+            stage != BakeStage.COMPLETED &&
+                (stage != BakeStage.PREPARATION || status != TimerStatus.IDLE)
+        }
+        if (unfinished.isEmpty()) return state to 0
+
+        val existingList = state.safeBakes
+        val existingUuids = existingList.mapNotNull { it.serverUuid.takeIf(String::isNotBlank) }.toSet()
+        val toImport = unfinished.filter { it.bakeUuid.isNotBlank() && it.bakeUuid !in existingUuids }
+        if (toImport.isEmpty()) return state to 0
+
+        val isSinglePristineBlank = existingList.size == 1 && existingList.first().let { b ->
+            b.bakeStage == BakeStage.PREPARATION &&
+                b.status == TimerStatus.IDLE &&
+                b.checkedIngredients.isEmpty() &&
+                b.checkedIds.isEmpty() &&
+                b.name.isBlank() &&
+                b.accumulatedPrepMs == 0L
+        }
+
+        val working = if (isSinglePristineBlank) mutableListOf<BakeSession>() else existingList.toMutableList()
+        var restoredCount = 0
+        var firstRestoredId: String? = null
+
+        for (rec in toImport) {
+            if (working.size >= BakeSession.MAX_CONCURRENT_BAKES) break
+            val slot = BakeSession.allocateNextSlot(working)
+            val session = persistedRecordToBakeSession(rec, slot, nowMs)
+            working += session
+            if (firstRestoredId == null) firstRestoredId = session.id
+            restoredCount++
+        }
+
+        if (restoredCount == 0) return state to 0
+        return state.copy(
+            bakes = working,
+            activeBakeId = firstRestoredId ?: state.activeBakeId
+        ) to restoredCount
+    }
+
+    private fun persistedRecordToBakeSession(
+        rec: PersistedBakeRecord,
+        slot: Int,
+        nowMs: Long
+    ): BakeSession {
+        val stage = BakeStage.fromCode(rec.bakeStage)
+        val status = TimerStatus.fromCode(rec.timerStatus)
+        val ovenPhase = OvenPhase.fromCode(rec.ovenPhase)
+        val flourMix = reconstructFlourMix(rec)
+
+        return BakeSession(
+            id = "bake-${rec.bakeUuid}",
+            slot = slot,
+            name = rec.breadCooked.trim(),
+            createdAtMs = nowMs,
+            flourGrams = ScalingCalculator.clampFlourGrams(rec.flourGrams),
+            loafCount = ScalingCalculator.clampLoafCount(rec.loafCount),
+            bakeStage = stage,
+            ovenPhase = ovenPhase,
+            fridgeStartTimestamp = rec.fridgeStartMs,
+            accumulatedPrepMs = rec.accumulatedPrepMs.coerceAtLeast(0L),
+            checkedIngredients = rec.checkedIngredients.toSet(),
+            status = status,
+            startTimestamp = rec.stageStartMs ?: rec.fridgeStartMs,
+            pausedElapsedMs = rec.pausedElapsedMs.coerceAtLeast(0L),
+            checkedIds = rec.checkedSteps.toSet(),
+            triggeredIds = emptySet(),
+            activeAlertId = null,
+            serverUuid = rec.bakeUuid,
+            syncStatus = BakeSyncStatus.SYNCED,
+            lastSyncError = null,
+            flourMix = flourMix,
+            localPhotoPath = null,
+            photoSynced = rec.photoCount > 0,
+            completedFoldCount = rec.completedFoldCount.coerceAtLeast(0),
+            autolyseActualMinutes = rec.autolyseMinutes.coerceAtLeast(0),
+            bulkActualMinutes = rec.bulkMinutes.coerceAtLeast(0),
+            coldProofActualMinutes = rec.coldProofMinutes.coerceAtLeast(0),
+            bakeActualMinutes = rec.bakeMinutes.coerceAtLeast(0),
+            coolingActualMinutes = rec.coolingMinutes.coerceAtLeast(0),
+            ambientTempC = ScalingCalculator.clampAmbientTempC(
+                rec.ambientTempC ?: ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
+            )
+        )
+    }
+
+    private fun reconstructFlourMix(rec: PersistedBakeRecord): FlourMixConfig {
+        val preset = FlourMixPreset.fromId(rec.presetId)
+        val flourRows = rec.ingredients.filter { it.category == "flour" }
+        val seedRows = rec.ingredients.filter { it.category == "seed" }
+
+        val whitePct = flourRows.firstOrNull { it.sku == IngredientSkus.FLOUR_WHEAT_WHITE }
+            ?.let { (it.flourSharePct ?: it.bakersPct).roundToInt() }
+        val wholePct = flourRows.firstOrNull { it.sku == IngredientSkus.FLOUR_WHEAT_WHOLEMEAL }
+            ?.let { (it.flourSharePct ?: it.bakersPct).roundToInt() }
+        val ryePct = flourRows.firstOrNull { it.sku == IngredientSkus.FLOUR_RYE_DARK }
+            ?.let { (it.flourSharePct ?: it.bakersPct).roundToInt() }
+
+        val seeds = seedRows.mapNotNull { row ->
+            val pct = row.bakersPct.roundToInt()
+            if (pct > 0 && SeedType.fromSku(row.sku) != null) {
+                SeedAddition(sku = row.sku, bakerPct = pct)
+            } else {
+                null
+            }
+        }
+
+        return if (whitePct != null || wholePct != null || ryePct != null) {
+            val baseHydration = preset?.defaultHydrationPct ?: rec.hydrationPct
+            FlourMixConfig(
+                presetId = rec.presetId.ifBlank { FlourMixConfig.CUSTOM_PRESET_ID },
+                whiteWheatPct = whitePct ?: 0,
+                wholemealPct = wholePct ?: 0,
+                ryePct = ryePct ?: 0,
+                seeds = seeds,
+                hydrationPct = rec.hydrationPct,
+                basePresetHydrationPct = baseHydration,
+                hydrationCustomized = rec.hydrationPct != baseHydration
+            ).normalized()
+        } else if (preset != null) {
+            preset.toConfig().copy(hydrationPct = rec.hydrationPct).normalized()
+        } else {
+            FlourMixConfig.DEFAULT.copy(hydrationPct = rec.hydrationPct).normalized()
         }
     }
 
@@ -1605,6 +1747,43 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val activeId = state.value.activeBake.id
         viewModelScope.launch {
             syncBakeInternal(activeId, showToast = true)
+        }
+    }
+
+    fun restoreActiveBakesFromServer(overrideUrl: String? = null) {
+        val current = state.value
+        val tr = Strings.forLang(current.lang)
+        val url = BakeSyncFormatter.normalizeBaseUrl(overrideUrl ?: current.serverBaseUrl)
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            when (val res = syncRepository.listBakes(url)) {
+                is BakeSyncResult.Success -> {
+                    var restoredCount = 0
+                    val updated = dataStore.updateState { s ->
+                        val (nextState, count) = BakeSessionTransitions.restoreActiveBakesFromServer(
+                            state = s,
+                            remoteBakes = res.data,
+                            nowMs = now
+                        )
+                        restoredCount = count
+                        nextState
+                    }
+                    if (restoredCount > 0) {
+                        for (b in updated.safeBakes) {
+                            if (b.status == TimerStatus.RUNNING) {
+                                alarmScheduler.scheduleAlarmsForBake(b, now)
+                            }
+                        }
+                        syncOngoingBakeNotification(updated, now)
+                        emitToast(tr.extras.toastRestoredBakes(restoredCount))
+                    } else {
+                        emitToast(tr.extras.toastRestoreNoneFound)
+                    }
+                }
+                is BakeSyncResult.Failure -> {
+                    emitToast(tr.extras.toastRestoreFailed(res.message))
+                }
+            }
         }
     }
 

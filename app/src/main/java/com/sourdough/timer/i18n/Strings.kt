@@ -122,7 +122,12 @@ data class CrumbExtraStrings(
     val bakeOneLoafBtn: (Int) -> String,
     val bakeAllLoavesBtn: (Int) -> String,
     val fridgeLoavesBadge: (Int) -> String,
-    val toastLoafSplitToOven: (Int) -> String
+    val toastLoafSplitToOven: (Int) -> String,
+    // Restore active bakes from server
+    val serverRestoreActiveBtn: String,
+    val toastRestoredBakes: (Int) -> String,
+    val toastRestoreNoneFound: String,
+    val toastRestoreFailed: (String) -> String
 )
 
 data class AppStrings(
@@ -759,7 +764,11 @@ object Strings {
             bakeOneLoafBtn = { rem -> "Cuire 1 pain • $rem au frigo" },
             bakeAllLoavesBtn = { total -> "Cuire les $total pains ensemble" },
             fridgeLoavesBadge = { n -> "$n pains au frigo" },
-            toastLoafSplitToOven = { rem -> "1 pain prêt au four • $rem restent au frigo." }
+            toastLoafSplitToOven = { rem -> "1 pain prêt au four • $rem restent au frigo." },
+            serverRestoreActiveBtn = "Restaurer les cuissons en cours",
+            toastRestoredBakes = { n -> "$n cuisson(s) en cours restaurée(s)." },
+            toastRestoreNoneFound = "Aucune cuisson en cours à restaurer.",
+            toastRestoreFailed = { msg -> "Échec de restauration : $msg" }
         )
     )
 
@@ -1109,7 +1118,11 @@ object Strings {
             bakeOneLoafBtn = { rem -> "Bake 1 loaf • $rem stay in fridge" },
             bakeAllLoavesBtn = { total -> "Bake all $total loaves together" },
             fridgeLoavesBadge = { n -> "$n loaves in fridge" },
-            toastLoafSplitToOven = { rem -> "1 loaf ready for oven • $rem stay in fridge." }
+            toastLoafSplitToOven = { rem -> "1 loaf ready for oven • $rem stay in fridge." },
+            serverRestoreActiveBtn = "Restore active bakes",
+            toastRestoredBakes = { n -> "Restored $n active bake(s)." },
+            toastRestoreNoneFound = "No unfinished bakes found on server.",
+            toastRestoreFailed = { msg -> "Restore failed: $msg" }
         )
     )
 
