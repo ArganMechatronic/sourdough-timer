@@ -297,7 +297,7 @@ public struct BakeSession: Codable, Equatable, Identifiable, Sendable {
 
     public func currentStageElapsedMs(nowMs: Int64) -> Int64 {
         if bakeStage == .coldProof {
-            return fridgeElapsedMs(nowMs)
+            return fridgeElapsedMs(nowMs: nowMs)
         }
         let duration = currentStageDurationMs(nowMs: nowMs)
         switch status {
@@ -315,7 +315,7 @@ public struct BakeSession: Codable, Equatable, Identifiable, Sendable {
         case .completed:
             return accumulatedPrepMs
         case .coldProof:
-            return accumulatedPrepMs + fridgeElapsedMs(nowMs)
+            return accumulatedPrepMs + fridgeElapsedMs(nowMs: nowMs)
         case .preparation, .bulkFermentation, .firstShaping, .baking:
             let dur = currentStageDurationMs(nowMs: nowMs)
             return accumulatedPrepMs + min(currentStageElapsedMs(nowMs: nowMs), dur)
