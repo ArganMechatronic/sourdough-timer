@@ -35,10 +35,11 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val nowMs = System.currentTimeMillis()
                 val dataStore = SourdoughDataStore(context.applicationContext)
                 val current = dataStore.getCurrentState()
                 val targetBake = current.findBake(bakeIdExtra) ?: return@launch
-                val target = resolveAlarmTarget(targetId, targetBake) ?: return@launch
+                val target = resolveAlarmTarget(targetId, targetBake, nowMs) ?: return@launch
 
                 val statusAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {
                     (targetBake.status == TimerStatus.RUNNING || targetBake.status == TimerStatus.FINISHED) &&
@@ -55,7 +56,7 @@ class FermentationAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                val stageDurationMs = activeStageDurationMs(targetBake)
+                val stageDurationMs = activeStageDurationMs(targetBake, nowMs)
                 val updated = dataStore.updateState { state ->
                     state.updateBake(targetBake.id) { bake ->
                         val stillAllowed = if (target is BakeAlarmTarget.OvenOvertimeTarget) {

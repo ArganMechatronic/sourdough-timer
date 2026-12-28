@@ -10,7 +10,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -155,12 +153,15 @@ fun ActiveAlertBanner(
                             )
                         }
 
-                        OutlinedButton(
+                        Button(
                             onClick = onSilence,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, colors.onAlert.copy(alpha = 0.55f)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.onAlert.copy(alpha = 0.16f),
+                            elevation = ButtonDefaults.buttonElevation(
+                                defaultElevation = 0.dp,
+                                pressedElevation = 0.dp
+                            ),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.onAlert.copy(alpha = 0.2f),
                                 contentColor = colors.onAlert
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),

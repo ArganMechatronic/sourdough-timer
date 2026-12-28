@@ -3,15 +3,20 @@ package com.sourdough.timer
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.BakeSyncFormatter
 import com.sourdough.timer.data.BakeSyncRepository
 import com.sourdough.timer.data.BakeSyncResult
 import com.sourdough.timer.data.BakeSyncStatus
+import com.sourdough.timer.data.BakeWorkflowTransitions
 import com.sourdough.timer.data.FINAL_BULK_STEP_ID
+import com.sourdough.timer.data.FamilyBakeActionRequest
 import com.sourdough.timer.data.FlourAdjustTarget
 import com.sourdough.timer.data.FlourMixConfig
 import com.sourdough.timer.data.FlourMixPreset
 import com.sourdough.timer.data.IngredientSkus
+import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.SeedType
+import com.sourdough.timer.data.SourdoughState
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.i18n.CrumbExtraStrings
@@ -19,6 +24,7 @@ import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.BakeSessionTransitions
 import com.sourdough.timer.ui.StatsUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +36,10 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -397,6 +406,406 @@ class StatsAndUiContractTest {
         val errUi = StatsUiState.Error("Offline", isOffline = true)
         assertTrue(errUi.isOffline)
         assertEquals("Offline", errUi.message)
+    }
+
+    @Test
+    fun statsScreenRendersAllExpandedV4MetricsContract() {
+        val statsScreenSrc = File(locateAppMainDir(), "java/com/sourdough/timer/ui/screens/StatsScreen.kt").readText()
+        val requiredRenderTokens = listOf(
+            "stats.totalBatches",
+            "stats.completedLoaves",
+            "stats.cadence",
+            "stats.weeklyLoafOutput",
+            "stats.fermentationVelocityPoints",
+            "stats.coldProofDistribution",
+            "stats.singleVsMultiLoaf",
+            "stats.hydrationSweetSpot",
+            "stats.outcomeBreakdown"
+        )
+        for (token in requiredRenderTokens) {
+            assertTrue(
+                "StatsScreen.kt must render expanded metric '$token'",
+                statsScreenSrc.contains(token)
+            )
+        }
+    }
+
+    @Test
+    fun endToEndRepositoryWithEphemeralPythonServerVerifiesSplitDedupExpandedStatsOAuthLeaderboardAndFamily() = runBlocking {
+        val serverRepoDir = locateSourdoughServerDir()
+        val tempDir = Files.createTempDirectory("crumb-e2e-").toFile()
+        val tempDb = File(tempDir, "e2e_bakes.db")
+        val freePort = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val baseUrl = "http://127.0.0.1:$freePort"
+
+        val process = ProcessBuilder(
+            "python3",
+            "-m",
+            "sourdough_server",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            freePort.toString(),
+            "--db",
+            tempDb.absolutePath,
+            "--quiet"
+        ).apply {
+            directory(serverRepoDir)
+            redirectErrorStream(true)
+            environment()["CRUMB_ALLOW_DEV_MOCK_OAUTH"] = "true"
+            environment()["CRUMB_SESSION_SECRET"] = "junit-e2e-secret"
+            environment()["CRUMB_AUTH_REQUIRED"] = "false"
+        }.start()
+
+        val repo = BakeSyncRepository(
+            ioDispatcher = Dispatchers.IO,
+            connectTimeoutMs = 3_000,
+            readTimeoutMs = 5_000,
+            googleWebClientId = "test-web-client-id"
+        )
+
+        try {
+            // Wait until ephemeral server passes /health
+            var healthy = false
+            for (attempt in 0 until 40) {
+                if (!process.isAlive) {
+                    val output = process.inputStream.bufferedReader().readText()
+                    error("Ephemeral sourdough_server exited early (code=${process.exitValue()}): $output")
+                }
+                val res = repo.checkHealth(baseUrl)
+                if (res is BakeSyncResult.Success && res.data.schemaVersion == 4) {
+                    healthy = true
+                    break
+                }
+                delay(125L)
+            }
+            assertTrue("Ephemeral sourdough_server did not become healthy at $baseUrl", healthy)
+
+            // 1. Guest mode: core baking & multi-loaf split deduplication without signing in
+            val nowMs = System.currentTimeMillis()
+            val fridgeStart = nowMs - 12 * 3_600_000L
+            val initialBatchUuid = UUID.randomUUID().toString()
+            val initialParent = BakeSession(
+                id = "parent-batch",
+                slot = 0,
+                name = "Three-Loaf Weekend Batch",
+                flourGrams = 1500,
+                loafCount = 3,
+                bakeStage = BakeStage.COLD_PROOF,
+                fridgeStartTimestamp = fridgeStart,
+                accumulatedPrepMs = 320 * 60_000L,
+                status = TimerStatus.RUNNING,
+                startTimestamp = fridgeStart,
+                serverUuid = initialBatchUuid,
+                batchUuid = initialBatchUuid,
+                bulkActualMinutes = 300,
+                ambientTempC = 22.5
+            )
+
+            // Sync initial 3-loaf batch as guest
+            val initialSync = repo.upsertBake(
+                baseUrl,
+                BakeSyncFormatter.buildBakeRecord(initialParent, AppLanguage.EN, nowMs)
+            )
+            assertTrue(initialSync is BakeSyncResult.Success)
+
+            // Split loaf #1 via BakeWorkflowTransitions and sync parent + child atomically
+            val stateAfterSplit1 = BakeWorkflowTransitions.splitOneLoafToBaking(
+                SourdoughState(bakes = listOf(initialParent), activeBakeId = initialParent.id),
+                initialParent.id,
+                nowMs
+            )!!
+            val parentAfter1 = stateAfterSplit1.findBake(initialParent.id)!!
+            val child1Done = BakeSessionTransitions.toCooling(
+                stateAfterSplit1.activeBake.copy(
+                    status = TimerStatus.RUNNING,
+                    startTimestamp = nowMs - 50 * 60_000L
+                ),
+                nowMs
+            ).let { BakeSessionTransitions.toFinished(it, nowMs + 60 * 60_000L) }
+
+            val sync1 = repo.syncBakes(
+                baseUrl,
+                listOf(
+                    BakeSyncFormatter.buildBakeRecord(parentAfter1, AppLanguage.EN, nowMs),
+                    BakeSyncFormatter.buildBakeRecord(child1Done, AppLanguage.EN, nowMs)
+                )
+            )
+            assertTrue(sync1 is BakeSyncResult.Success)
+
+            // Split loaf #2 and finish it (16h cold proof)
+            val stateAfterSplit2 = BakeWorkflowTransitions.splitOneLoafToBaking(
+                stateAfterSplit1.copy(
+                    bakes = stateAfterSplit1.safeBakes.map {
+                        if (it.id == child1Done.id) child1Done else it
+                    }
+                ),
+                parentAfter1.id,
+                nowMs + 4 * 3_600_000L
+            )!!
+            val parentAfter2 = stateAfterSplit2.findBake(initialParent.id)!!
+            val child2Done = BakeSessionTransitions.toCooling(
+                stateAfterSplit2.activeBake.copy(
+                    status = TimerStatus.RUNNING,
+                    startTimestamp = nowMs + 4 * 3_600_000L - 48 * 60_000L
+                ),
+                nowMs + 4 * 3_600_000L
+            ).let { BakeSessionTransitions.toFinished(it, nowMs + 5 * 3_600_000L) }
+
+            val sync2 = repo.syncBakes(
+                baseUrl,
+                listOf(
+                    BakeSyncFormatter.buildBakeRecord(parentAfter2, AppLanguage.EN, nowMs + 4 * 3_600_000L),
+                    BakeSyncFormatter.buildBakeRecord(child2Done, AppLanguage.EN, nowMs + 4 * 3_600_000L)
+                )
+            )
+            assertTrue(sync2 is BakeSyncResult.Success)
+
+            // Bake & finish the final loaf (#3) remaining on the parent (20h cold proof)
+            val parentDone = BakeSessionTransitions.toBaking(
+                parentAfter2,
+                nowMs + 8 * 3_600_000L
+            ).let {
+                BakeSessionTransitions.toCooling(
+                    it.copy(status = TimerStatus.RUNNING, startTimestamp = nowMs + 8 * 3_600_000L - 52 * 60_000L),
+                    nowMs + 8 * 3_600_000L
+                )
+            }.let { BakeSessionTransitions.toFinished(it, nowMs + 9 * 3_600_000L) }
+
+            val sync3 = repo.upsertBake(
+                baseUrl,
+                BakeSyncFormatter.buildBakeRecord(parentDone, AppLanguage.EN, nowMs + 9 * 3_600_000L)
+            )
+            assertTrue(sync3 is BakeSyncResult.Success)
+
+            // Verify /api/v1/stats deduplicates multi-loaf split accurately (3 loaves, 1500g flour, 1 batch)
+            val guestStatsRes = repo.fetchStats(baseUrl)
+            assertTrue(guestStatsRes is BakeSyncResult.Success)
+            val guestStats = (guestStatsRes as BakeSyncResult.Success).data
+            assertEquals(1, guestStats.totalBatches)
+            assertEquals(3, guestStats.totalLoaves)
+            assertEquals(3, guestStats.completedLoaves)
+            assertEquals(1500, guestStats.totalFlourGrams)
+            assertEquals(1, guestStats.singleVsMultiLoaf.multiLoafBatches)
+            assertEquals(0, guestStats.singleVsMultiLoaf.singleLoafBatches)
+            assertEquals(1, guestStats.cadence.bakesLast7Days)
+            assertEquals(3, guestStats.cadence.loavesLast30Days)
+            assertTrue(guestStats.cadence.currentWeeklyStreak >= 1)
+            assertEquals(3, guestStats.weeklyLoafOutput.sumOf { it.loaves })
+            assertEquals(1500, guestStats.weeklyLoafOutput.sumOf { it.flourGrams })
+            assertEquals(1, guestStats.fermentationVelocityPoints.size)
+            assertEquals(
+                3,
+                guestStats.coldProofDistribution.under8h +
+                    guestStats.coldProofDistribution.optimal8To16h +
+                    guestStats.coldProofDistribution.optimal16To24h +
+                    guestStats.coldProofDistribution.over24h
+            )
+            assertEquals(72.0, guestStats.hydrationSweetSpot.avgPct, 1e-6)
+            assertTrue(guestStats.outcomeBreakdown.isNotEmpty())
+
+            // 2. Mocked Google OAuth (no passwords) + Leaderboards + Other users' stats
+            val aliceAuth = repo.signInWithGoogle(baseUrl, "mock:alice-sub|Alice|alice@crumb.test")
+            assertTrue(aliceAuth is BakeSyncResult.Success)
+            val alice = (aliceAuth as BakeSyncResult.Success).data
+
+            val bobAuth = repo.signInWithGoogle(baseUrl, "mock:bob-sub|Bob|bob@crumb.test")
+            assertTrue(bobAuth is BakeSyncResult.Success)
+            val bob = (bobAuth as BakeSyncResult.Success).data
+
+            val aliceBake = BakeSession(
+                id = "alice-1",
+                name = "Alice Tartine",
+                flourGrams = 1000,
+                loafCount = 2,
+                bakeStage = BakeStage.COMPLETED,
+                status = TimerStatus.FINISHED,
+                serverUuid = UUID.randomUUID().toString(),
+                flourMix = FlourMixPreset.TARTINE_COUNTRY.toConfig(),
+                bulkActualMinutes = 270,
+                coldProofActualMinutes = 840,
+                bakeActualMinutes = 50,
+                ambientTempC = 23.0
+            )
+            val aliceSync = repo.upsertBake(
+                baseUrl,
+                BakeSyncFormatter.buildBakeRecord(aliceBake, AppLanguage.EN, nowMs),
+                authToken = alice.token
+            )
+            assertTrue(aliceSync is BakeSyncResult.Success)
+
+            val lbRes = repo.fetchLeaderboard(baseUrl, period = "all", authToken = bob.token)
+            assertTrue(lbRes is BakeSyncResult.Success)
+            val aliceEntry = (lbRes as BakeSyncResult.Success).data.entries.firstOrNull {
+                it.userUuid == alice.user.userUuid
+            }
+            assertNotNull(aliceEntry)
+            assertEquals(2, aliceEntry!!.totalLoaves)
+            assertEquals(1, aliceEntry.totalBatches)
+            assertEquals(1000, aliceEntry.totalFlourGrams)
+
+            val aliceStatsByBob = repo.fetchUserStats(baseUrl, alice.user.userUuid, authToken = bob.token)
+            assertTrue(aliceStatsByBob is BakeSyncResult.Success)
+            assertEquals(2, (aliceStatsByBob as BakeSyncResult.Success).data.stats.totalLoaves)
+            assertEquals(1, aliceStatsByBob.data.stats.totalBatches)
+
+            // Opting out blocks non-family users from reading stats (403)
+            val optOutRes = repo.updateMe(baseUrl, alice.token, leaderboardOptIn = false)
+            assertTrue("updateMe(leaderboardOptIn=false) failed: $optOutRes", optOutRes is BakeSyncResult.Success)
+            val blockedStats = repo.fetchUserStats(baseUrl, alice.user.userUuid, authToken = bob.token)
+            assertTrue("Expected 403 Failure for opted-out user stats, got: $blockedStats", blockedStats is BakeSyncResult.Failure)
+            assertEquals(403, (blockedStats as BakeSyncResult.Failure).httpStatus)
+
+            // 3. Family creation, join, active bake visibility, stretch-and-fold continuation & oven timers
+            val famCreate = repo.createFamily(baseUrl, alice.token, "Sourdough Kitchen")
+            assertTrue(famCreate is BakeSyncResult.Success)
+            val family = (famCreate as BakeSyncResult.Success).data
+
+            val famJoin = repo.joinFamily(baseUrl, bob.token, family.inviteCode)
+            assertTrue(famJoin is BakeSyncResult.Success)
+
+            val sharedBulkUuid = UUID.randomUUID().toString()
+            val sharedBulk = BakeSession(
+                id = "fam-bulk",
+                name = "Family Country Loaf",
+                flourGrams = 600,
+                loafCount = 1,
+                bakeStage = BakeStage.BULK_FERMENTATION,
+                status = TimerStatus.RUNNING,
+                startTimestamp = nowMs - 40 * 60_000L,
+                serverUuid = sharedBulkUuid,
+                batchUuid = sharedBulkUuid,
+                shareWithFamily = true
+            )
+            val sharedUpsert = repo.upsertBake(
+                baseUrl,
+                BakeSyncFormatter.buildBakeRecord(sharedBulk, AppLanguage.EN, nowMs),
+                authToken = alice.token
+            )
+            assertTrue(sharedUpsert is BakeSyncResult.Success)
+            val initialVer = (sharedUpsert as BakeSyncResult.Success).data.version
+
+            val bobSeesBakes = repo.fetchFamilyBakes(baseUrl, bob.token)
+            assertTrue(bobSeesBakes is BakeSyncResult.Success)
+            val visibleBake = (bobSeesBakes as BakeSyncResult.Success).data.bakes.firstOrNull {
+                it.bakeUuid == sharedBulkUuid
+            }
+            assertNotNull(visibleBake)
+            assertEquals("bulk_fermentation", visibleBake!!.bakeStage)
+
+            // Bob checks off fold 1 & 2 on Alice's shared bake
+            val fold1Res = repo.performFamilyBakeAction(
+                baseUrl,
+                bob.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "toggle_fold",
+                    expectedVersion = initialVer,
+                    stepId = 1,
+                    checked = true
+                )
+            )
+            assertTrue(fold1Res is BakeSyncResult.Success)
+            val afterFold1 = (fold1Res as BakeSyncResult.Success).data.bake
+            assertTrue(1 in afterFold1.checkedSteps)
+            assertEquals(1, afterFold1.completedFoldCount)
+            assertEquals("Bob", afterFold1.lastUpdatedByName)
+            assertEquals(initialVer + 1, afterFold1.version)
+
+            // Advance through shaping/cold_proof into baking, start oven timer, adjust oven phase, pause
+            val toShape = repo.performFamilyBakeAction(
+                baseUrl,
+                bob.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "advance_stage",
+                    expectedVersion = afterFold1.version,
+                    targetStage = "baking"
+                )
+            )
+            assertTrue(toShape is BakeSyncResult.Success)
+            val bakingRec = (toShape as BakeSyncResult.Success).data.bake
+            assertEquals("baking", bakingRec.bakeStage)
+            assertEquals("idle", bakingRec.timerStatus)
+
+            val ovenStart = repo.performFamilyBakeAction(
+                baseUrl,
+                bob.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "timer_control",
+                    expectedVersion = bakingRec.version,
+                    command = "start"
+                )
+            )
+            assertTrue(ovenStart is BakeSyncResult.Success)
+            val runningOven = (ovenStart as BakeSyncResult.Success).data.bake
+            assertEquals("running", runningOven.timerStatus)
+            assertNotNull(runningOven.stageStartMs)
+
+            val ovenAdjust1 = repo.performFamilyBakeAction(
+                baseUrl,
+                alice.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "adjust_oven_phase",
+                    expectedVersion = runningOven.version,
+                    phase = "closed",
+                    deltaMinutes = 1
+                )
+            )
+            assertTrue("adjust_oven_phase #1 failed: $ovenAdjust1", ovenAdjust1 is BakeSyncResult.Success)
+            val adjustedOven1 = (ovenAdjust1 as BakeSyncResult.Success).data.bake
+            assertEquals(1, adjustedOven1.ovenClosedDeltaMin)
+            assertEquals(runningOven.version + 1, adjustedOven1.version)
+            assertEquals("Alice", adjustedOven1.lastUpdatedByName)
+
+            val ovenAdjust2 = repo.performFamilyBakeAction(
+                baseUrl,
+                alice.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "adjust_oven_phase",
+                    expectedVersion = adjustedOven1.version,
+                    phase = "closed",
+                    deltaMinutes = 1
+                )
+            )
+            assertTrue("adjust_oven_phase #2 failed: $ovenAdjust2", ovenAdjust2 is BakeSyncResult.Success)
+            val adjustedOven = (ovenAdjust2 as BakeSyncResult.Success).data.bake
+            assertEquals(2, adjustedOven.ovenClosedDeltaMin)
+            assertEquals(adjustedOven1.version + 1, adjustedOven.version)
+            assertEquals("Alice", adjustedOven.lastUpdatedByName)
+
+            val ovenPause = repo.performFamilyBakeAction(
+                baseUrl,
+                bob.token,
+                sharedBulkUuid,
+                FamilyBakeActionRequest(
+                    action = "timer_control",
+                    expectedVersion = adjustedOven.version,
+                    command = "pause"
+                )
+            )
+            assertTrue(ovenPause is BakeSyncResult.Success)
+            assertEquals("paused", (ovenPause as BakeSyncResult.Success).data.bake.timerStatus)
+        } finally {
+            process.destroy()
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+            }
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private fun locateSourdoughServerDir(): File {
+        val candidates = listOf(
+            File("../sourdough-server"),
+            File("/home/argan/sourdough-server")
+        )
+        return candidates.firstOrNull {
+            it.isDirectory && File(it, "sourdough_server/__main__.py").isFile
+        } ?: error("Unable to locate sourdough-server directory from user.dir=${System.getProperty("user.dir")}")
     }
 
     private fun locateAppMainDir(): File {

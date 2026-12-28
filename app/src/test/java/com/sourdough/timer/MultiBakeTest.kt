@@ -3,20 +3,27 @@ package com.sourdough.timer
 import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
+import com.sourdough.timer.data.AuthUserProfile
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeExtrasCodec
 import com.sourdough.timer.data.BakeIngredientPayload
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeSessionCodec
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.BakeSyncRepository
+import com.sourdough.timer.data.BakeSyncStatus
+import com.sourdough.timer.data.FamilyInfo
 import com.sourdough.timer.data.FlourMixPreset
+import com.sourdough.timer.data.HourlyTempForecast
 import com.sourdough.timer.data.IngredientSkus
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.PersistedBakeRecord
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TempSample
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.ui.BakeSessionTransitions
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -24,6 +31,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 class MultiBakeTest {
 
@@ -393,5 +405,278 @@ class MultiBakeTest {
         )
         assertEquals(0, secondCount)
         assertEquals(1, secondState.safeBakes.size)
+    }
+
+    @Test
+    fun mergeRemoteBakeSessionAppliesOnlyNewerVersionsAndPreservesV4Fields() {
+        val t0 = 1_700_000_000_000L
+        val local = BakeSession(
+            id = "bake-fam-1",
+            slot = 0,
+            name = "Shared Country",
+            flourGrams = 500,
+            loafCount = 1,
+            bakeStage = BakeStage.BULK_FERMENTATION,
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0,
+            checkedIds = setOf(1),
+            activeAlertId = 2,
+            serverUuid = "fam-uuid-1",
+            localPhotoPath = "/tmp/local.jpg",
+            version = 3,
+            ambientTempC = 22.0
+        )
+
+        val staleRemote = PersistedBakeRecord(
+            id = 10,
+            bakeUuid = "fam-uuid-1",
+            breadCooked = "Stale Title",
+            date = "2026-12-28T10:00:00Z",
+            weightGrams = 971,
+            prepTimeMinutes = 60,
+            loafCount = 1,
+            createdAt = "2026-12-28T10:00:00Z",
+            bakeStage = "bulk_fermentation",
+            timerStatus = "paused",
+            checkedSteps = listOf(1, 2, 3),
+            version = 2,
+            lastUpdatedByName = "StaleUser"
+        )
+        // Version <= local.version must be ignored unless forced
+        assertEquals(local, BakeSessionTransitions.mergeRemoteBakeSession(local, staleRemote))
+
+        val newerRemote = staleRemote.copy(
+            breadCooked = "Shared Country",
+            bakeStage = "bulk_fermentation",
+            timerStatus = "running",
+            stageStartMs = t0,
+            checkedSteps = listOf(1, 2),
+            version = 4,
+            lastUpdatedByName = "Bob",
+            ovenClosedDeltaMin = 2,
+            ambientTempC = 24.5,
+            tempSamples = listOf(TempSample(0L, 22.0), TempSample(3_600_000L, 24.5)),
+            forecastPoints = listOf(HourlyTempForecast(t0 + 3_600_000L, 25.0))
+        )
+        val merged = BakeSessionTransitions.mergeRemoteBakeSession(local, newerRemote)
+        assertEquals(4, merged.version)
+        assertEquals("Bob", merged.lastUpdatedByName)
+        assertEquals(setOf(1, 2), merged.checkedIds)
+        // Alert 2 was checked remotely so local activeAlertId clears
+        assertNull(merged.activeAlertId)
+        assertEquals("/tmp/local.jpg", merged.localPhotoPath)
+        assertEquals(2, merged.ovenClosedDeltaMin)
+        assertEquals(24.5, merged.ambientTempC, 1e-6)
+        assertEquals(2, merged.tempSamples.size)
+        assertEquals(1, merged.forecastPoints.size)
+    }
+
+    @Test
+    fun splitOneLoafSetsParentAndBatchLineageOnBothSourceAndChild() {
+        val t0 = 1_700_000_000_000L
+        val parent = BakeSession(
+            id = "batch-lineage",
+            slot = 0,
+            name = "Holiday Batch",
+            flourGrams = 1000,
+            loafCount = 2,
+            bakeStage = BakeStage.COLD_PROOF,
+            fridgeStartTimestamp = t0,
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0,
+            serverUuid = "srv-lineage-1"
+        )
+        val split = BakeSessionTransitions.splitOneLoafToBaking(
+            state = SourdoughState(bakes = listOf(parent), activeBakeId = parent.id),
+            bakeId = parent.id,
+            nowMs = t0 + 10 * 3_600_000L
+        )!!
+        val updatedParent = split.findBake(parent.id)!!
+        val child = split.activeBake
+        assertEquals("srv-lineage-1", updatedParent.batchUuid)
+        assertEquals("srv-lineage-1", child.parentBakeUuid)
+        assertEquals("srv-lineage-1", child.batchUuid)
+    }
+
+    @Test
+    fun syncSingleBakeAndPhotoPreservesServerVersionAndHandlesPhotoFailure() = runBlocking {
+        var nextStatus = 200
+        var returnedVersion = 5
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val running = AtomicBoolean(true)
+        val serverThread = thread(isDaemon = true) {
+            while (running.get() && !server.isClosed) {
+                val socket = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    break
+                }
+                socket.use { client ->
+                    val input = BufferedInputStream(client.getInputStream())
+                    val headerBytes = ArrayList<Byte>()
+                    var prev3 = 0
+                    var prev2 = 0
+                    var prev1 = 0
+                    while (true) {
+                        val b = input.read()
+                        if (b == -1) break
+                        headerBytes.add(b.toByte())
+                        if (prev3 == '\r'.code && prev2 == '\n'.code && prev1 == '\r'.code && b == '\n'.code) {
+                            break
+                        }
+                        prev3 = prev2
+                        prev2 = prev1
+                        prev1 = b
+                    }
+                    val headers = String(headerBytes.toByteArray(), Charsets.ISO_8859_1)
+                    val contentLength = Regex("(?im)^Content-Length:\\s*(\\d+)\\s*$")
+                        .find(headers)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.toIntOrNull()
+                        ?: 0
+                    var remaining = contentLength
+                    val sink = ByteArray(1024)
+                    while (remaining > 0) {
+                        val read = input.read(sink, 0, minOf(sink.size, remaining))
+                        if (read <= 0) break
+                        remaining -= read
+                    }
+
+                    val (code, statusText, body) = if (nextStatus == 200) {
+                        Triple(
+                            200,
+                            "OK",
+                            """
+                                {
+                                  "id": 42,
+                                  "bake_uuid": "srv-ver-1",
+                                  "bread_cooked": "Family Boule",
+                                  "date": "2026-12-28",
+                                  "created_at": "2026-12-28T12:00:00Z",
+                                  "flour_grams": 500,
+                                  "weight_grams": 910,
+                                  "loaf_count": 1,
+                                  "prep_time_minutes": 300,
+                                  "bake_stage": "bulk_fermentation",
+                                  "version": $returnedVersion
+                                }
+                            """.trimIndent()
+                        )
+                    } else {
+                        Triple(nextStatus, "Internal Server Error", """{"error":"server failure"}""")
+                    }
+                    val bodyBytes = body.toByteArray(Charsets.UTF_8)
+                    val responseHead = (
+                        "HTTP/1.1 $code $statusText\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bodyBytes.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        ).toByteArray(Charsets.US_ASCII)
+                    client.getOutputStream().use { out ->
+                        out.write(responseHead)
+                        out.write(bodyBytes)
+                        out.flush()
+                    }
+                }
+            }
+        }
+        try {
+            val baseUrl = "http://127.0.0.1:${server.localPort}"
+            val repo = BakeSyncRepository()
+            val cleanBake = BakeSession(
+                id = "bake-ver",
+                slot = 0,
+                name = "Family Boule",
+                serverUuid = "srv-ver-1",
+                bakeStage = BakeStage.BULK_FERMENTATION,
+                status = TimerStatus.RUNNING,
+                version = 1
+            )
+
+            val syncedOutcome = BakeSessionTransitions.syncSingleBakeAndPhoto(
+                bake = cleanBake,
+                baseUrl = baseUrl,
+                lang = AppLanguage.EN,
+                nowMs = 1_700_000_000_000L,
+                syncRepository = repo,
+                readPhotoBytes = { null },
+                missingFileError = "Missing photo"
+            )
+            assertEquals(BakeSyncStatus.SYNCED, syncedOutcome.syncStatus)
+            assertEquals(5, syncedOutcome.syncedVersion)
+
+            returnedVersion = 6
+            val photoFailOutcome = BakeSessionTransitions.syncSingleBakeAndPhoto(
+                bake = cleanBake.copy(localPhotoPath = "/nonexistent/photo.jpg", photoSynced = false),
+                baseUrl = baseUrl,
+                lang = AppLanguage.EN,
+                nowMs = 1_700_000_000_000L,
+                syncRepository = repo,
+                readPhotoBytes = { null },
+                missingFileError = "Missing photo"
+            )
+            assertEquals(BakeSyncStatus.FAILED, photoFailOutcome.syncStatus)
+            assertEquals("Missing photo", photoFailOutcome.lastSyncError)
+            assertEquals(6, photoFailOutcome.syncedVersion)
+
+            nextStatus = 500
+            val upsertFailOutcome = BakeSessionTransitions.syncSingleBakeAndPhoto(
+                bake = cleanBake,
+                baseUrl = baseUrl,
+                lang = AppLanguage.EN,
+                nowMs = 1_700_000_000_000L,
+                syncRepository = repo,
+                readPhotoBytes = { null },
+                missingFileError = "Missing photo"
+            )
+            assertEquals(BakeSyncStatus.FAILED, upsertFailOutcome.syncStatus)
+            assertNull(upsertFailOutcome.syncedVersion)
+        } finally {
+            running.set(false)
+            runCatching { server.close() }
+            serverThread.join(1_000L)
+        }
+    }
+
+    @Test
+    fun shouldPollFamilyBakesEnablesPassiveFamilyObserversWithIdleLocalBake() {
+        val idleGuest = SourdoughState(
+            bakes = listOf(
+                BakeSession(
+                    id = "idle-prep",
+                    slot = 0,
+                    bakeStage = BakeStage.PREPARATION,
+                    status = TimerStatus.IDLE,
+                    shareWithFamily = false
+                )
+            )
+        )
+        assertFalse(BakeSessionTransitions.shouldPollFamilyBakes(idleGuest))
+
+        val signedInUser = AuthUserProfile(
+            userUuid = "user-1",
+            email = "baker@example.com",
+            displayName = "Baker",
+            familyId = 7,
+            familyName = "Corvisy Kitchen"
+        )
+        val noFamilyState = idleGuest.copy(
+            authToken = "tok-123",
+            authUser = signedInUser.copy(familyId = null, familyName = null),
+            familyState = null
+        )
+        assertFalse(BakeSessionTransitions.shouldPollFamilyBakes(noFamilyState))
+
+        val passiveObserverState = noFamilyState.copy(
+            authUser = signedInUser,
+            familyState = FamilyInfo(
+                id = 7,
+                familyUuid = "fam-uuid-7",
+                name = "Corvisy Kitchen",
+                inviteCode = "SOUR-1234"
+            )
+        )
+        assertTrue(BakeSessionTransitions.shouldPollFamilyBakes(passiveObserverState))
     }
 }

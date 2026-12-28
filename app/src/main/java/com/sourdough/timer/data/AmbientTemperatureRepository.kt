@@ -28,7 +28,8 @@ sealed class AmbientTempResult {
     data class SensorReading(val tempC: Double) : AmbientTempResult()
     data class WeatherReading(
         val outdoorTempC: Double,
-        val estimatedKitchenTempC: Double
+        val estimatedKitchenTempC: Double,
+        val hourlyForecast: List<HourlyTempForecast> = emptyList()
     ) : AmbientTempResult()
     data object PermissionRequired : AmbientTempResult()
     data class Unavailable(val reason: String) : AmbientTempResult()
@@ -80,13 +81,14 @@ object AmbientTemperatureRepository {
         val location = resolveCoarseLocation(context)
             ?: return AmbientTempResult.Unavailable("location_unavailable")
 
-        val outdoorTemp = fetchOpenMeteoTemperatureC(location.latitude, location.longitude)
+        val weather = fetchOpenMeteoWeather(location.latitude, location.longitude)
             ?: return AmbientTempResult.Unavailable("weather_unavailable")
 
-        val estimatedKitchen = ScalingCalculator.estimateKitchenTempFromOutdoor(outdoorTemp)
+        val estimatedKitchen = ScalingCalculator.estimateKitchenTempFromOutdoor(weather.currentTempC)
         return AmbientTempResult.WeatherReading(
-            outdoorTempC = outdoorTemp,
-            estimatedKitchenTempC = estimatedKitchen
+            outdoorTempC = weather.currentTempC,
+            estimatedKitchenTempC = estimatedKitchen,
+            hourlyForecast = weather.hourlyForecast
         )
     }
 
@@ -172,11 +174,19 @@ object AmbientTemperatureRepository {
         null
     }
 
+    data class OpenMeteoWeather(
+        val currentTempC: Double,
+        val hourlyForecast: List<HourlyTempForecast>
+    )
+
     suspend fun fetchOpenMeteoTemperatureC(latitude: Double, longitude: Double): Double? =
+        fetchOpenMeteoWeather(latitude, longitude)?.currentTempC
+
+    suspend fun fetchOpenMeteoWeather(latitude: Double, longitude: Double): OpenMeteoWeather? =
         withContext(Dispatchers.IO) {
             val urlStr = String.format(
                 Locale.US,
-                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m",
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m&hourly=temperature_2m&forecast_hours=12&timeformat=unixtime",
                 latitude,
                 longitude
             )
@@ -192,7 +202,7 @@ object AmbientTemperatureRepository {
                 val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
                     it.readText()
                 }
-                parseOpenMeteoTemperatureC(body)
+                parseOpenMeteoWeather(body)
             } catch (_: Exception) {
                 null
             } finally {
@@ -201,20 +211,90 @@ object AmbientTemperatureRepository {
         }
 
     /**
+     * Pure-Kotlin parser for Open-Meteo `current=temperature_2m` + `hourly=temperature_2m`
+     * JSON response without relying on Android `org.json` (safe in JVM unit tests).
+     */
+    internal fun parseOpenMeteoWeather(json: String): OpenMeteoWeather? {
+        val currentTemp = parseOpenMeteoTemperatureC(json) ?: return null
+        val hourlyForecast = parseHourlyForecast(json)
+        return OpenMeteoWeather(
+            currentTempC = currentTemp,
+            hourlyForecast = hourlyForecast
+        )
+    }
+
+    internal fun parseHourlyForecast(json: String): List<HourlyTempForecast> {
+        val section = extractJsonObject(json, "\"hourly\"") ?: return emptyList()
+        val timeArray = extractJsonArray(section, "\"time\"") ?: return emptyList()
+        val tempArray = extractJsonArray(section, "\"temperature_2m\"") ?: return emptyList()
+
+        val times = Regex("""-?\d+""").findAll(timeArray)
+            .mapNotNull { it.value.toLongOrNull() }
+            .toList()
+        val temps = Regex("""-?\d+(?:\.\d+)?""").findAll(tempArray)
+            .mapNotNull { it.value.toDoubleOrNull()?.takeIf(Double::isFinite) }
+            .toList()
+
+        val count = minOf(times.size, temps.size)
+        if (count == 0) return emptyList()
+
+        return buildList(count) {
+            for (i in 0 until count) {
+                val rawTime = times[i]
+                val epochMs = if (rawTime in 1L..9_999_999_999L) rawTime * 1000L else rawTime
+                val kitchenTemp = ScalingCalculator.estimateKitchenTempFromOutdoor(temps[i])
+                add(HourlyTempForecast(epochMs = epochMs, kitchenTempC = kitchenTemp))
+            }
+        }
+    }
+
+    private fun extractJsonObject(json: String, keyToken: String): String? {
+        val keyIdx = json.indexOf(keyToken)
+        if (keyIdx < 0) return null
+        val colonIdx = json.indexOf(':', keyIdx + keyToken.length)
+        if (colonIdx < 0) return null
+        val braceIdx = json.indexOf('{', colonIdx)
+        if (braceIdx < 0) return null
+        var depth = 0
+        for (i in braceIdx until json.length) {
+            when (json[i]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return json.substring(braceIdx, i + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractJsonArray(json: String, keyToken: String): String? {
+        val keyIdx = json.indexOf(keyToken)
+        if (keyIdx < 0) return null
+        val colonIdx = json.indexOf(':', keyIdx + keyToken.length)
+        if (colonIdx < 0) return null
+        val bracketIdx = json.indexOf('[', colonIdx)
+        if (bracketIdx < 0) return null
+        var depth = 0
+        for (i in bracketIdx until json.length) {
+            when (json[i]) {
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) return json.substring(bracketIdx, i + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
      * Pure-Kotlin parser for Open-Meteo `current=temperature_2m` JSON response
      * without relying on Android `org.json` (safe in JVM unit tests).
      */
     internal fun parseOpenMeteoTemperatureC(json: String): Double? {
         // Match the `"current":{...}` object so `"current_units":{"temperature_2m":"°C"}` is ignored
-        val currentIdx = json.indexOf("\"current\"")
-        if (currentIdx < 0) return null
-        val colonIdx = json.indexOf(':', currentIdx + 9)
-        if (colonIdx < 0) return null
-        val braceIdx = json.indexOf('{', colonIdx)
-        if (braceIdx < 0) return null
-        val closeIdx = json.indexOf('}', braceIdx)
-        val section = if (closeIdx > braceIdx) json.substring(braceIdx, closeIdx + 1) else json.substring(braceIdx)
-
+        val section = extractJsonObject(json, "\"current\"") ?: return null
         val match = Regex(""""temperature_2m"\s*:\s*(-?\d+(?:\.\d+)?)""").find(section)
             ?: return null
         return match.groupValues[1].toDoubleOrNull()?.takeIf { it.isFinite() }

@@ -130,6 +130,83 @@ data class CrumbExtraStrings(
     val toastRestoreFailed: (String) -> String
 )
 
+data class CrumbV4Strings(
+    // R1: Shaping per-loaf weight
+    val shapingPerLoafReadout: (Int, Int, Int) -> String,
+    val coldProofShapePerLoaf: (Int, Int) -> String,
+    // R2: Dynamic bulk forecast & live temp controls
+    val dynamicBulkForecastLabel: (Int) -> String,
+    val dynamicBulkLiveTempLabel: String,
+    val dynamicBulkRecalculated: (String) -> String,
+    val dynamicBulkAdaptHint: String,
+    // R3: Expanded stats labels
+    val statsBatchesLabel: String,
+    val statsCompletedLoavesLabel: String,
+    val statsAvgBulkLabel: String,
+    val statsAvgColdProofLabel: String,
+    val statsAvgBakeLabel: String,
+    val statsAvgTempLabel: String,
+    val statsCadenceTitle: String,
+    val statsLast7DaysLabel: String,
+    val statsLast30DaysLabel: String,
+    val statsCurrentStreakLabel: String,
+    val statsLongestStreakLabel: String,
+    val statsWeeklyOutputTitle: String,
+    val statsFermentationTitle: String,
+    val statsColdProofDistTitle: String,
+    val statsColdUnder8h: String,
+    val statsCold8To16h: String,
+    val statsCold16To24h: String,
+    val statsColdOver24h: String,
+    val statsSingleVsMultiTitle: String,
+    val statsSingleBatchesLabel: String,
+    val statsMultiBatchesLabel: String,
+    val statsHydrationSweetSpotTitle: String,
+    val statsOutcomesTitle: String,
+    // R4: Optional Google Sign-In, Leaderboard & Family sharing
+    val socialTitle: String,
+    val socialTabDesc: String,
+    val accountTitle: String,
+    val accountGuestNote: String,
+    val accountSignedInAs: (String) -> String,
+    val signInWithGoogleBtn: String,
+    val signInDevMockBtn: String,
+    val signOutBtn: String,
+    val displayNameLabel: String,
+    val leaderboardOptInLabel: String,
+    val leaderboardTitle: String,
+    val leaderboardPeriodAll: String,
+    val leaderboardPeriod30d: String,
+    val leaderboardPeriod7d: String,
+    val leaderboardEmpty: String,
+    val leaderboardMyRank: (Int) -> String,
+    val leaderboardLoavesUnit: String,
+    val viewBakerStatsTitle: String,
+    val bakerStatsPrivate: String,
+    val familyTitle: String,
+    val familyCreateTitle: String,
+    val familyNameHint: String,
+    val familyCreateBtn: String,
+    val familyJoinTitle: String,
+    val familyInviteCodeHint: String,
+    val familyJoinBtn: String,
+    val familyInviteCodeLabel: (String) -> String,
+    val familyLeaveBtn: String,
+    val familyMembersLabel: String,
+    val familyActiveBakesTitle: String,
+    val familyNoActiveBakes: String,
+    val familyUpdatedBy: (String) -> String,
+    val familyShareBakeLabel: String,
+    val familyConflictResolved: String,
+    val toastSignedIn: (String) -> String,
+    val toastSignedOut: String,
+    val toastAuthFailed: (String) -> String,
+    val toastFamilyCreated: (String) -> String,
+    val toastFamilyJoined: (String) -> String,
+    val toastFamilyLeft: String,
+    val toastFamilyError: (String) -> String
+)
+
 data class AppStrings(
     val appTitle: String,
     val appSubtitle: String,
@@ -357,7 +434,8 @@ data class AppStrings(
     val ovenPauseConfirmDesc: String,
     val ovenKeepRunningBtn: String,
     val statusOvenPaused: String,
-    val extras: CrumbExtraStrings
+    val extras: CrumbExtraStrings,
+    val v4: CrumbV4Strings
 ) {
     // Delegated accessors keeping AppStrings constructor under JVM 255-arg limit
     val stageInfoDesc: String get() = extras.stageInfoDesc
@@ -769,6 +847,90 @@ object Strings {
             toastRestoredBakes = { n -> "$n cuisson(s) en cours restaurée(s)." },
             toastRestoreNoneFound = "Aucune cuisson en cours à restaurer.",
             toastRestoreFailed = { msg -> "Échec de restauration : $msg" }
+        ),
+        v4 = CrumbV4Strings(
+            shapingPerLoafReadout = { loaves, singleG, totalG ->
+                if (loaves > 1) {
+                    "Divisez en $loaves pâtons • ~${singleG}g chacun (${totalG}g total)"
+                } else {
+                    "~${singleG}g / pain"
+                }
+            },
+            coldProofShapePerLoaf = { loaves, singleG ->
+                if (loaves > 1) {
+                    "Façonnez $loaves pâtons • ~${singleG}g chacun"
+                } else {
+                    "Façonnez le pâton • ~${singleG}g"
+                }
+            },
+            dynamicBulkForecastLabel = { pts -> "Prévision horaire active ($pts pts)" },
+            dynamicBulkLiveTempLabel = "Temp. pointage",
+            dynamicBulkRecalculated = { dur -> "Pointage recalculé : ~$dur" },
+            dynamicBulkAdaptHint = "Le pointage se recalcule automatiquement selon les relevés de température et la météo horaire.",
+            statsBatchesLabel = "Fournées",
+            statsCompletedLoavesLabel = "Pains terminés",
+            statsAvgBulkLabel = "Pointage moy.",
+            statsAvgColdProofLabel = "Frigo moy.",
+            statsAvgBakeLabel = "Cuisson moy.",
+            statsAvgTempLabel = "Temp. moy.",
+            statsCadenceTitle = "Rythme & Séries",
+            statsLast7DaysLabel = "7 derniers jours",
+            statsLast30DaysLabel = "30 derniers jours",
+            statsCurrentStreakLabel = "Série hebdo actuelle",
+            statsLongestStreakLabel = "Meilleure série",
+            statsWeeklyOutputTitle = "Pains par semaine",
+            statsFermentationTitle = "Température vs Pointage",
+            statsColdProofDistTitle = "Durée au froid",
+            statsColdUnder8h = "< 8h",
+            statsCold8To16h = "8–16h",
+            statsCold16To24h = "16–24h",
+            statsColdOver24h = "> 24h",
+            statsSingleVsMultiTitle = "Fournées simples vs multiples",
+            statsSingleBatchesLabel = "1 pain",
+            statsMultiBatchesLabel = "Multi-pains",
+            statsHydrationSweetSpotTitle = "Zone d'hydratation",
+            statsOutcomesTitle = "Résultats",
+            socialTitle = "Classement & Famille",
+            socialTabDesc = "Classement et partage familial",
+            accountTitle = "Compte Google (optionnel)",
+            accountGuestNote = "Mode invité : toutes les fonctions de panification fonctionnent sans compte.",
+            accountSignedInAs = { name -> "Connecté en tant que $name" },
+            signInWithGoogleBtn = "Connexion avec Google",
+            signInDevMockBtn = "Connexion test locale",
+            signOutBtn = "Se déconnecter",
+            displayNameLabel = "Nom affiché",
+            leaderboardOptInLabel = "Apparaître dans le classement",
+            leaderboardTitle = "Classement des boulangers",
+            leaderboardPeriodAll = "Tout",
+            leaderboardPeriod30d = "30j",
+            leaderboardPeriod7d = "7j",
+            leaderboardEmpty = "Aucun boulanger inscrit pour cette période.",
+            leaderboardMyRank = { r -> "Mon rang : #$r" },
+            leaderboardLoavesUnit = "pains",
+            viewBakerStatsTitle = "Statistiques du boulanger",
+            bakerStatsPrivate = "Ce profil est privé.",
+            familyTitle = "Famille",
+            familyCreateTitle = "Créer une famille",
+            familyNameHint = "Nom de la famille",
+            familyCreateBtn = "Créer",
+            familyJoinTitle = "Rejoindre avec un code",
+            familyInviteCodeHint = "Code d'invitation",
+            familyJoinBtn = "Rejoindre",
+            familyInviteCodeLabel = { code -> "Code d'invitation : $code" },
+            familyLeaveBtn = "Quitter la famille",
+            familyMembersLabel = "Membres",
+            familyActiveBakesTitle = "Fournées actives de la famille",
+            familyNoActiveBakes = "Aucune fournée familiale en cours.",
+            familyUpdatedBy = { name -> "Mis à jour par $name" },
+            familyShareBakeLabel = "Partager avec la famille",
+            familyConflictResolved = "Synchronisé avec la dernière version familiale.",
+            toastSignedIn = { name -> "Connecté : $name" },
+            toastSignedOut = "Déconnecté (mode invité).",
+            toastAuthFailed = { msg -> "Échec de connexion : $msg" },
+            toastFamilyCreated = { name -> "Famille « $name » créée." },
+            toastFamilyJoined = { name -> "Famille « $name » rejointe." },
+            toastFamilyLeft = "Vous avez quitté la famille.",
+            toastFamilyError = { msg -> "Erreur famille : $msg" }
         )
     )
 
@@ -1123,6 +1285,90 @@ object Strings {
             toastRestoredBakes = { n -> "Restored $n active bake(s)." },
             toastRestoreNoneFound = "No unfinished bakes found on server.",
             toastRestoreFailed = { msg -> "Restore failed: $msg" }
+        ),
+        v4 = CrumbV4Strings(
+            shapingPerLoafReadout = { loaves, singleG, totalG ->
+                if (loaves > 1) {
+                    "Divide into $loaves loaves • ~${singleG}g each (${totalG}g total)"
+                } else {
+                    "~${singleG}g / loaf"
+                }
+            },
+            coldProofShapePerLoaf = { loaves, singleG ->
+                if (loaves > 1) {
+                    "Shape $loaves loaves • ~${singleG}g each"
+                } else {
+                    "Shape 1 loaf • ~${singleG}g"
+                }
+            },
+            dynamicBulkForecastLabel = { pts -> "Hourly forecast active ($pts pts)" },
+            dynamicBulkLiveTempLabel = "Bulk temp",
+            dynamicBulkRecalculated = { dur -> "Bulk recalculated: ~$dur" },
+            dynamicBulkAdaptHint = "Bulk time automatically recalculates from temperature readings and hourly weather forecasts.",
+            statsBatchesLabel = "Batches",
+            statsCompletedLoavesLabel = "Completed loaves",
+            statsAvgBulkLabel = "Avg bulk",
+            statsAvgColdProofLabel = "Avg cold proof",
+            statsAvgBakeLabel = "Avg bake",
+            statsAvgTempLabel = "Avg temp",
+            statsCadenceTitle = "Cadence & Streaks",
+            statsLast7DaysLabel = "Last 7 days",
+            statsLast30DaysLabel = "Last 30 days",
+            statsCurrentStreakLabel = "Current weekly streak",
+            statsLongestStreakLabel = "Best streak",
+            statsWeeklyOutputTitle = "Weekly Loaf Output",
+            statsFermentationTitle = "Temp vs. Bulk Time",
+            statsColdProofDistTitle = "Cold Proof Window",
+            statsColdUnder8h = "< 8h",
+            statsCold8To16h = "8–16h",
+            statsCold16To24h = "16–24h",
+            statsColdOver24h = "> 24h",
+            statsSingleVsMultiTitle = "Single vs. Multi-Loaf Batches",
+            statsSingleBatchesLabel = "Single loaf",
+            statsMultiBatchesLabel = "Multi-loaf",
+            statsHydrationSweetSpotTitle = "Hydration Sweet Spot",
+            statsOutcomesTitle = "Outcomes",
+            socialTitle = "Leaderboard & Family",
+            socialTabDesc = "Leaderboard and family sharing",
+            accountTitle = "Google Account (optional)",
+            accountGuestNote = "Guest mode: all core baking timers work offline without signing in.",
+            accountSignedInAs = { name -> "Signed in as $name" },
+            signInWithGoogleBtn = "Sign in with Google",
+            signInDevMockBtn = "Local test sign-in",
+            signOutBtn = "Sign out",
+            displayNameLabel = "Display name",
+            leaderboardOptInLabel = "Show on leaderboard",
+            leaderboardTitle = "Bakers Leaderboard",
+            leaderboardPeriodAll = "All time",
+            leaderboardPeriod30d = "30d",
+            leaderboardPeriod7d = "7d",
+            leaderboardEmpty = "No bakers opted in for this period yet.",
+            leaderboardMyRank = { r -> "Your rank: #$r" },
+            leaderboardLoavesUnit = "loaves",
+            viewBakerStatsTitle = "Baker Stats",
+            bakerStatsPrivate = "This baker's stats are private.",
+            familyTitle = "Family Sharing",
+            familyCreateTitle = "Create a family",
+            familyNameHint = "Family name",
+            familyCreateBtn = "Create",
+            familyJoinTitle = "Join with invite code",
+            familyInviteCodeHint = "Invite code",
+            familyJoinBtn = "Join",
+            familyInviteCodeLabel = { code -> "Invite code: $code" },
+            familyLeaveBtn = "Leave family",
+            familyMembersLabel = "Members",
+            familyActiveBakesTitle = "Family Active Bakes",
+            familyNoActiveBakes = "No active family bakes right now.",
+            familyUpdatedBy = { name -> "Updated by $name" },
+            familyShareBakeLabel = "Share with family",
+            familyConflictResolved = "Synced with latest family update.",
+            toastSignedIn = { name -> "Signed in as $name" },
+            toastSignedOut = "Signed out (guest mode).",
+            toastAuthFailed = { msg -> "Sign-in failed: $msg" },
+            toastFamilyCreated = { name -> "Family \"$name\" created." },
+            toastFamilyJoined = { name -> "Joined family \"$name\"." },
+            toastFamilyLeft = "Left family.",
+            toastFamilyError = { msg -> "Family error: $msg" }
         )
     )
 

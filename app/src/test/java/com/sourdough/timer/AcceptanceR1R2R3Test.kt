@@ -6,17 +6,23 @@ import com.sourdough.timer.alarm.buildOngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeAlarmTarget
+import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
+import com.sourdough.timer.data.BakeWorkflowTransitions
+import com.sourdough.timer.data.FlourMixPreset
+import com.sourdough.timer.data.HourlyTempForecast
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SourdoughDataStore
 import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TempSample
 import com.sourdough.timer.data.ThemeMode
 import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.data.activeStageDurationMs
 import com.sourdough.timer.data.isTargetValidForState
 import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -507,6 +513,155 @@ class AcceptanceR1R2R3Test {
         assertEquals(41 * 60_000L, activeStageDurationMs(mapped))
         assertEquals(54_120_000L, mapped.totalBakePrepMs(now))
         assertNotEquals(NotificationHelper.ONGOING_BAKE_CHANNEL_ID, NotificationHelper.FEED_REMINDER_CHANNEL_ID)
+    }
+
+    // ---------------------------------------------------------------------
+    // R1/R2 v4 Acceptance: Shaping Per-Loaf Weight, Dynamic Bulk, Done Name
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun r1ShapingPerLoafWeightCalculationsAndTimerScreenContracts() {
+        data class LoafWeightCase(
+            val flour: Int,
+            val loaves: Int,
+            val preset: FlourMixPreset
+        )
+
+        val cases = listOf(
+            LoafWeightCase(500, 1, FlourMixPreset.CLASSIC_COUNTRY),
+            LoafWeightCase(1500, 3, FlourMixPreset.CLASSIC_COUNTRY),
+            LoafWeightCase(1200, 2, FlourMixPreset.TARTINE_COUNTRY),
+            LoafWeightCase(1000, 3, FlourMixPreset.SEEDED_MULTIGRAIN)
+        )
+
+        val en = Strings.forLang(AppLanguage.EN)
+        val fr = Strings.forLang(AppLanguage.FR)
+
+        for (c in cases) {
+            val ing = ScalingCalculator.ingredients(c.flour, c.loaves, c.preset.toConfig())
+            val expectedPerLoaf = (ing.totalDoughWeightGrams.toDouble() / c.loaves).roundToInt()
+            assertEquals(expectedPerLoaf, ing.singleLoafDoughWeightGrams)
+            assertEquals(expectedPerLoaf, ScalingCalculator.singleLoafDoughWeightGrams(c.flour, c.loaves, c.preset.toConfig()))
+
+            val enShaping = en.v4.shapingPerLoafReadout(c.loaves, ing.singleLoafDoughWeightGrams, ing.totalDoughWeightGrams)
+            val frShaping = fr.v4.shapingPerLoafReadout(c.loaves, ing.singleLoafDoughWeightGrams, ing.totalDoughWeightGrams)
+            assertTrue(enShaping.contains("${ing.singleLoafDoughWeightGrams}g"))
+            assertTrue(frShaping.contains("${ing.singleLoafDoughWeightGrams}g"))
+
+            val enCold = en.v4.coldProofShapePerLoaf(c.loaves, ing.singleLoafDoughWeightGrams)
+            val frCold = fr.v4.coldProofShapePerLoaf(c.loaves, ing.singleLoafDoughWeightGrams)
+            assertTrue(enCold.contains("${ing.singleLoafDoughWeightGrams}g"))
+            assertTrue(frCold.contains("${ing.singleLoafDoughWeightGrams}g"))
+        }
+
+        val timerScreenSrc = File(locateAppMainDir(), "java/com/sourdough/timer/ui/screens/TimerScreen.kt").readText()
+        val stagePreviewBody = timerScreenSrc.substringAfter("private fun StagePreviewCard(").substringBefore("private fun BakeStageStepper(")
+        val firstShapingBody = timerScreenSrc.substringAfter("private fun FirstShapingCard(").substringBefore("private fun ColdProofChronometerCard(")
+        val coldProofBody = timerScreenSrc.substringAfter("private fun ColdProofChronometerCard(").substringBefore("private fun OvenBakingCard(")
+
+        assertTrue(timerScreenSrc.contains("ingredients.singleLoafDoughWeightGrams"))
+        assertTrue(stagePreviewBody.contains("shapingPerLoafReadout"))
+        assertTrue(stagePreviewBody.contains("coldProofShapePerLoaf"))
+        assertTrue(firstShapingBody.contains("shapingPerLoafReadout"))
+        assertTrue(coldProofBody.contains("coldProofShapePerLoaf"))
+    }
+
+    @Test
+    fun r2DynamicBulkTimeAdaptsMidBakeWithPauseResumeAndForecastsAndExposesLiveControls() {
+        val t0 = 1_700_000_000_000L
+        val baselineBake = BakeSession(
+            id = "bulk-dyn",
+            flourGrams = 500,
+            loafCount = 1,
+            bakeStage = BakeStage.BULK_FERMENTATION,
+            status = TimerStatus.RUNNING,
+            startTimestamp = t0,
+            ambientTempC = 20.0,
+            tempSamples = listOf(TempSample(0L, 20.0))
+        )
+        val baselineBulkMin = baselineBake.currentTimings(t0).bulkMinutes
+        val baselineSteps = baselineBake.scaledBulkSteps(t0)
+
+        // Mid-bulk temperature jump to 26C at 90 minutes -> shorter remaining bulk & faster unchecked folds
+        val tMid = t0 + 90 * 60_000L
+        val warmedBake = BakeWorkflowTransitions.recordTemperatureChange(
+            bake = baselineBake.copy(checkedIds = setOf(1)),
+            newTempC = 26.0,
+            nowMs = tMid
+        )
+        val warmedMinutes = warmedBake.currentTimings(tMid).bulkMinutes
+        val warmedSteps = warmedBake.scaledBulkSteps(tMid)
+        assertTrue("Expected warmer mid-bulk ($warmedMinutes) < baseline ($baselineBulkMin)", warmedMinutes < baselineBulkMin)
+        assertEquals(baselineSteps.first().minutes, warmedSteps.first().minutes)
+        assertTrue(warmedSteps[4].minutes < baselineSteps[4].minutes)
+
+        // Pause for 2h and resume must preserve identical dynamic bulk projection
+        val pausedBake = warmedBake.copy(status = TimerStatus.PAUSED, pausedElapsedMs = 90 * 60_000L)
+        val resumedAt = tMid + 2 * 3_600_000L
+        val resumedBake = pausedBake.copy(status = TimerStatus.RUNNING, startTimestamp = resumedAt - 90 * 60_000L)
+        assertEquals(warmedMinutes, resumedBake.currentTimings(resumedAt).bulkMinutes)
+        assertEquals(warmedSteps.map { it.minutes }, resumedBake.scaledBulkSteps(resumedAt).map { it.minutes })
+
+        // Upcoming hourly forecast dropping to 16C lengthens remaining bulk compared to staying at 26C
+        val coolerForecast = listOf(
+            HourlyTempForecast(resumedAt + 30 * 60_000L, 17.0),
+            HourlyTempForecast(resumedAt + 90 * 60_000L, 16.0),
+            HourlyTempForecast(resumedAt + 150 * 60_000L, 16.0)
+        )
+        val withCoolerForecast = resumedBake.copy(forecastPoints = coolerForecast)
+        assertTrue(withCoolerForecast.currentTimings(resumedAt).bulkMinutes > resumedBake.currentTimings(resumedAt).bulkMinutes)
+
+        // Verify live bulk UI controls & forecast indicator in HeroTimerCard + ViewModel hooks
+        val mainDir = locateAppMainDir()
+        val timerScreenSrc = File(mainDir, "java/com/sourdough/timer/ui/screens/TimerScreen.kt").readText()
+        val heroTimerBody = timerScreenSrc.substringAfter("private fun HeroTimerCard(").substringBefore("private fun ScheduleCard(")
+        assertTrue(heroTimerBody.contains("onAdjustAmbientTemp"))
+        assertTrue(heroTimerBody.contains("onDetectAmbientTemp"))
+        assertTrue(heroTimerBody.contains("dynamicBulkLiveTempLabel"))
+        assertTrue(heroTimerBody.contains("dynamicBulkRecalculated"))
+        assertTrue(heroTimerBody.contains("dynamicBulkForecastLabel"))
+
+        val vmSrc = File(mainDir, "java/com/sourdough/timer/ui/SourdoughViewModel.kt").readText()
+        assertTrue(vmSrc.contains("fun adjustAmbientTempC("))
+        assertTrue(vmSrc.contains("fun detectAmbientTemp("))
+        assertTrue(vmSrc.contains("refreshBulkTemperatureIfNeeded("))
+        assertTrue(vmSrc.contains("canEditTemperature("))
+    }
+
+    @Test
+    fun r2DoneStepBakeNameIsClearedOnResetAndNewBatchDoesNotInheritName() {
+        val t0 = 1_700_000_000_000L
+        val completedNamed = BakeSession(
+            id = "bake-done",
+            slot = 0,
+            name = "Sunday Country Miche",
+            flourGrams = 700,
+            loafCount = 1,
+            bakeStage = BakeStage.COMPLETED,
+            status = TimerStatus.FINISHED,
+            serverUuid = "uuid-completed-1",
+            accumulatedPrepMs = 40_000_000L
+        )
+        val stateAfterDone = SourdoughState(
+            lang = AppLanguage.EN,
+            activeTab = AppTab.TIMER,
+            bakes = listOf(completedNamed),
+            activeBakeId = completedNamed.id
+        )
+
+        val newBatchState = stateAfterDone.afterReset(t0 + 10_000L)
+        assertEquals("", newBatchState.activeBake.name)
+        assertEquals(BakeStage.PREPARATION, newBatchState.bakeStage)
+        assertEquals(TimerStatus.IDLE, newBatchState.status)
+        assertNotEquals("uuid-completed-1", newBatchState.activeBake.serverUuid)
+        assertEquals(700, newBatchState.flourGrams)
+
+        // UI contract: CompletedBakeCard keys local nameInput to (bake.id, bake.serverUuid) and clears on Start New Bake
+        val timerScreenSrc = File(locateAppMainDir(), "java/com/sourdough/timer/ui/screens/TimerScreen.kt").readText()
+        val completedCardBody = timerScreenSrc.substringAfter("private fun CompletedBakeCard(")
+        assertTrue(completedCardBody.contains("remember(bake.id, bake.serverUuid)"))
+        assertTrue(completedCardBody.contains("nameInput = \"\""))
+        assertTrue(completedCardBody.contains("onStartNewBake()"))
     }
 
     private fun locateAppMainDir(): File {

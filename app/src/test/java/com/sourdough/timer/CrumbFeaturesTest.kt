@@ -67,20 +67,30 @@ class CrumbFeaturesTest {
             assertTrue("Emblem slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 12.5)
         }
 
-        // 3. ic_launcher_foreground.xml curved #FAF6F0 slashes within reduced bounding box (108x108 viewport)
-        val launcherSlashes = extractWhiteSlashPaths(File(mainDir, "res/drawable/ic_launcher_foreground.xml"))
-        assertEquals(2, launcherSlashes.size)
-        for (slash in launcherSlashes) {
+        // 3. Bichrome launcher icon: solid crust-amber background + single cream evenOdd foreground with 2 cutout slashes
+        val launcherBg = File(mainDir, "res/drawable/ic_launcher_background.xml").readText()
+        assertTrue(launcherBg.contains("#B86B27"))
+        assertEquals(1, Regex("""android:fillColor="([^"]+)"""").findAll(launcherBg).map { it.groupValues[1].uppercase() }.toSet().size)
+
+        val launcherFgFile = File(mainDir, "res/drawable/ic_launcher_foreground.xml")
+        val launcherFg = launcherFgFile.readText()
+        assertTrue("Launcher foreground should use evenOdd negative-space cutouts", launcherFg.contains("evenOdd"))
+        val fgColors = Regex("""android:fillColor="([^"]+)"""").findAll(launcherFg).map { it.groupValues[1].uppercase() }.toSet()
+        assertEquals(setOf("#FAF6F0"), fgColors)
+        val launcherSubpaths = Regex("""M[^Z]+Z""").findAll(launcherFg).map { it.value }.toList()
+        assertEquals("Expected boule outer path + 2 negative-space scoring slashes", 3, launcherSubpaths.size)
+        for (slash in launcherSubpaths.drop(1)) {
             assertTrue("Expected curved Bezier arc in launcher slash: $slash", slash.contains("C"))
             val coords = extractCoordinatePairs(slash)
             assertTrue(coords.isNotEmpty())
             val xs = coords.map { it.first }
             val ys = coords.map { it.second }
-            assertTrue("Launcher slash x=${xs.min()}..${xs.max()} outside [38.8, 63.8]", xs.min() >= 38.8 && xs.max() <= 63.8)
-            assertTrue("Launcher slash y=${ys.min()}..${ys.max()} outside [37.5, 53.3]", ys.min() >= 37.5 && ys.max() <= 53.3)
-            // Boule dome height is 52 (y=28..80); reduced slash height must stay <= 35%
-            assertTrue("Launcher slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 18.0)
+            assertTrue("Launcher slash x=${xs.min()}..${xs.max()} outside [39.5, 64.0]", xs.min() >= 39.5 && xs.max() <= 64.0)
+            assertTrue("Launcher slash y=${ys.min()}..${ys.max()} outside [38.0, 54.5]", ys.min() >= 38.0 && ys.max() <= 54.5)
+            assertTrue("Launcher slash height too large: ${ys.max() - ys.min()}", ys.max() - ys.min() <= 16.0)
         }
+        val adaptiveIcon = File(mainDir, "res/mipmap-anydpi-v26/ic_launcher.xml").readText()
+        assertTrue("Adaptive icon should include monochrome layer for themed icons", adaptiveIcon.contains("<monochrome"))
 
         // 4. AppHeader centers standalone emblem directly without title, subtitle, or boxed gear
         val headerSrc = File(mainDir, "java/com/sourdough/timer/ui/components/HeaderAndTabs.kt").readText()
@@ -486,9 +496,14 @@ class CrumbFeaturesTest {
         assertTrue(emblemXmas.contains("#C83232"))
         assertTrue(emblemXmas.contains("#FAF6F0"))
 
-        val launcherXmas = File(mainDir, "res/drawable/ic_launcher_foreground_christmas.xml").readText()
-        assertTrue(launcherXmas.contains("#C83232"))
-        assertTrue(launcherXmas.contains("#FAF6F0"))
+        val launcherXmasBg = File(mainDir, "res/drawable/ic_launcher_background_christmas.xml").readText()
+        assertTrue(launcherXmasBg.contains("#C83232"))
+        val launcherXmasFg = File(mainDir, "res/drawable/ic_launcher_foreground_christmas.xml").readText()
+        assertEquals(
+            setOf("#FAF6F0"),
+            Regex("""android:fillColor="([^"]+)"""").findAll(launcherXmasFg).map { it.groupValues[1].uppercase() }.toSet()
+        )
+        assertTrue(launcherXmasFg.contains("evenOdd"))
 
         // 2. AndroidManifest exposes both default and Christmas launcher aliases
         val manifest = File(mainDir, "AndroidManifest.xml").readText()

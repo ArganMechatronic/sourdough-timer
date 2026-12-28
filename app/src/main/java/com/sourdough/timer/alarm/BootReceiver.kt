@@ -77,18 +77,8 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.BULK_FERMENTATION -> {
-                val bulkSteps = ScalingCalculator.scaledBulkSteps(
-                    bake.flourGrams,
-                    bake.loafCount,
-                    bake.ambientTempC,
-                    bake.flourMix
-                )
-                val bulkDurationMs = ScalingCalculator.scaledBulkDurationMs(
-                    bake.flourGrams,
-                    bake.loafCount,
-                    bake.ambientTempC,
-                    bake.flourMix
-                )
+                val bulkSteps = bake.scaledBulkSteps(nowMs)
+                val bulkDurationMs = bake.scaledBulkDurationMs(nowMs)
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val passedStepIds = bulkSteps
                     .filter { elapsedMs >= it.offsetMs }
@@ -107,7 +97,7 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.FIRST_SHAPING -> {
-                val stageDurationMs = activeStageDurationMs(bake)
+                val stageDurationMs = activeStageDurationMs(bake, nowMs)
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val targetId = BakeAlarmTarget.TARGET_ID_FIRST_SHAPING
                 if (elapsedMs >= stageDurationMs) {
@@ -123,7 +113,7 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.BAKING -> {
-                val timings = bake.currentTimings()
+                val timings = bake.currentTimings(nowMs)
                 val stageDurationMs = timings.totalBakingDurationMs
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val passedPhaseIds = OvenPhase.entries
@@ -153,7 +143,7 @@ class BootReceiver : BroadcastReceiver() {
             }
 
             BakeStage.COMPLETED -> {
-                val stageDurationMs = activeStageDurationMs(bake)
+                val stageDurationMs = activeStageDurationMs(bake, nowMs)
                 val elapsedMs = bake.currentStageElapsedMs(nowMs)
                 val targetId = BakeAlarmTarget.TARGET_ID_COOLING
                 if (elapsedMs >= stageDurationMs) {

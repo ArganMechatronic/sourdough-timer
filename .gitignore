@@ -11,3 +11,10 @@
 .cxx
 *.jks
 *.keystore
+
+# iOS local signing & OAuth overrides (keep Signing.xcconfig untracked)
+ios/Config/Signing.xcconfig
+ios/CrumbApp.xcodeproj
+ios/.build
+ios/Packages/CrumbCore/.build
+xcuserdata/

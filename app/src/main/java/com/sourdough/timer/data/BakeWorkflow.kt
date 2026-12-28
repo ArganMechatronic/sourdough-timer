@@ -2,6 +2,8 @@ package com.sourdough.timer.data
 
 import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.i18n.Strings
+import java.util.UUID
+import kotlin.math.roundToInt
 
 enum class BakeStage(val code: String) {
     PREPARATION("preparation"),
@@ -180,11 +182,15 @@ sealed class BakeAlarmTarget(
     }
 }
 
-fun resolveAlarmTarget(targetId: Int, bake: BakeSession): BakeAlarmTarget? {
-    val timings = bake.currentTimings()
+fun resolveAlarmTarget(
+    targetId: Int,
+    bake: BakeSession,
+    nowMs: Long = System.currentTimeMillis()
+): BakeAlarmTarget? {
+    val timings = bake.currentTimings(nowMs)
     return when (targetId) {
         in 1..FINAL_BULK_STEP_ID -> {
-            val step = bake.scaledBulkSteps()
+            val step = bake.scaledBulkSteps(nowMs)
                 .firstOrNull { it.id == targetId }
                 ?: return null
             BakeAlarmTarget.BulkStepTarget(step)
@@ -234,8 +240,8 @@ fun isTargetValidForBake(target: BakeAlarmTarget, bake: BakeSession): Boolean = 
 fun isTargetValidForState(target: BakeAlarmTarget, state: SourdoughState): Boolean =
     isTargetValidForBake(target, state.activeBake)
 
-fun activeStageDurationMs(bake: BakeSession): Long {
-    val timings = bake.currentTimings()
+fun activeStageDurationMs(bake: BakeSession, nowMs: Long = System.currentTimeMillis()): Long {
+    val timings = bake.currentTimings(nowMs)
     return when (bake.bakeStage) {
         BakeStage.PREPARATION -> BakeAlarmTarget.AUTOLYSE_DURATION_MS
         BakeStage.BULK_FERMENTATION -> timings.bulkDurationMs
@@ -248,3 +254,125 @@ fun activeStageDurationMs(bake: BakeSession): Long {
 
 fun activeStageDurationMs(state: SourdoughState): Long =
     activeStageDurationMs(state.activeBake)
+
+object BakeWorkflowTransitions {
+
+    /**
+     * Records an ambient temperature change on [bake]. If [bake] is in [BakeStage.BULK_FERMENTATION],
+     * appends a stage-elapsed [TempSample] so historical fermentation progress is preserved
+     * cleanly across pause/resume cycles and future forecast updates.
+     */
+    fun recordTemperatureChange(
+        bake: BakeSession,
+        newTempC: Double,
+        nowMs: Long,
+        newForecastPoints: List<HourlyTempForecast>? = null
+    ): BakeSession {
+        val clamped = ScalingCalculator.clampAmbientTempC(newTempC)
+        val forecast = newForecastPoints ?: bake.forecastPoints
+        if (bake.bakeStage != BakeStage.BULK_FERMENTATION) {
+            return bake.copy(ambientTempC = clamped, forecastPoints = forecast)
+        }
+        val elapsedMs = bake.currentStageElapsedMs(nowMs).coerceAtLeast(0L)
+        val baseSamples = if (bake.tempSamples.isEmpty() && elapsedMs > 0L) {
+            listOf(TempSample(0L, bake.ambientTempC))
+        } else {
+            bake.tempSamples
+        }
+        val updatedSamples = (baseSamples.filter { it.elapsedMs != elapsedMs } + TempSample(elapsedMs, clamped))
+            .sortedBy { it.elapsedMs }
+        return bake.copy(
+            ambientTempC = clamped,
+            tempSamples = updatedSamples,
+            forecastPoints = forecast
+        )
+    }
+
+    /**
+     * Canonical multi-loaf split helper with parent/batch UUID lineage:
+     * ensures [source.serverUuid] is populated before setting [batchUuid] on both parent
+     * and child and [parentBakeUuid] on the child loaf.
+     */
+    fun splitOneLoafToBaking(
+        state: SourdoughState,
+        bakeId: String,
+        nowMs: Long
+    ): SourdoughState? {
+        val list = state.safeBakes
+        if (list.size >= BakeSession.MAX_CONCURRENT_BAKES) return null
+        val source = list.firstOrNull { it.id == bakeId } ?: return null
+        if (source.bakeStage != BakeStage.COLD_PROOF || source.loafCount <= 1) return null
+
+        val singleFlour = ScalingCalculator.clampFlourGrams(
+            (source.flourGrams.toDouble() / source.loafCount).roundToInt()
+        )
+        val remainingFlour = ScalingCalculator.clampFlourGrams(
+            (source.flourGrams - singleFlour).coerceAtLeast(ScalingCalculator.MIN_FLOUR_GRAMS)
+        )
+        val remainingLoaves = (source.loafCount - 1).coerceAtLeast(1)
+
+        val ensuredParentUuid = source.serverUuid.trim().ifEmpty { UUID.randomUUID().toString() }
+        val resolvedBatchUuid = source.batchUuid.trim().ifEmpty { ensuredParentUuid }
+
+        val fridgeElapsed = source.fridgeElapsedMs(nowMs)
+        val coldProofMin = (fridgeElapsed / 60_000L).toInt().coerceAtLeast(0)
+        val nextSlot = BakeSession.allocateNextSlot(list)
+        val childId = "bake-${UUID.randomUUID()}"
+
+        val updatedSource = source.copy(
+            flourGrams = remainingFlour,
+            loafCount = remainingLoaves,
+            serverUuid = ensuredParentUuid,
+            batchUuid = resolvedBatchUuid
+        )
+
+        val childLoaf = BakeSession(
+            id = childId,
+            slot = nextSlot,
+            name = source.name.trim(),
+            createdAtMs = nowMs,
+            flourGrams = singleFlour,
+            loafCount = 1,
+            bakeStage = BakeStage.BAKING,
+            ovenPhase = OvenPhase.CLOSED,
+            fridgeStartTimestamp = null,
+            accumulatedPrepMs = source.accumulatedPrepMs + fridgeElapsed,
+            checkedIngredients = source.checkedIngredients,
+            status = TimerStatus.IDLE,
+            startTimestamp = null,
+            pausedElapsedMs = 0L,
+            checkedIds = emptySet(),
+            triggeredIds = emptySet(),
+            activeAlertId = null,
+            serverUuid = UUID.randomUUID().toString(),
+            syncStatus = BakeSyncStatus.IDLE,
+            lastSyncError = null,
+            flourMix = source.flourMix,
+            localPhotoPath = null,
+            photoSynced = false,
+            completedFoldCount = source.completedFoldCount,
+            autolyseActualMinutes = source.autolyseActualMinutes,
+            bulkActualMinutes = source.bulkActualMinutes,
+            coldProofActualMinutes = coldProofMin,
+            bakeActualMinutes = 0,
+            coolingActualMinutes = 0,
+            ambientTempC = source.ambientTempC,
+            ovenClosedDeltaMin = source.ovenClosedDeltaMin,
+            ovenOpenDeltaMin = source.ovenOpenDeltaMin,
+            ovenUpsideDownDeltaMin = source.ovenUpsideDownDeltaMin,
+            parentBakeUuid = ensuredParentUuid,
+            batchUuid = resolvedBatchUuid,
+            version = 1,
+            shareWithFamily = source.shareWithFamily,
+            lastUpdatedByName = source.lastUpdatedByName,
+            tempSamples = source.tempSamples,
+            forecastPoints = source.forecastPoints
+        )
+
+        val updatedList = list.map { if (it.id == source.id) updatedSource else it } + childLoaf
+        return state.copy(
+            bakes = updatedList,
+            activeBakeId = childId
+        )
+    }
+}

@@ -1,8 +1,6 @@
 package com.sourdough.timer.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,12 +46,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -158,20 +155,13 @@ fun RecipeScreen(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Ingredients & Scaling Card (flat minimalist outline matching background)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.background,
-            border = BorderStroke(1.25.dp, colors.border),
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth()
+        // Ingredients & Scaling section (flat X-style divider layout, zero box outline)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -254,16 +244,16 @@ fun RecipeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
+                            Button(
                                 onClick = {
                                     focusManager.clearFocus()
                                     onAdjustFlourGrams(-ScalingCalculator.FLOUR_STEP_GRAMS)
                                 },
                                 enabled = state.flourGrams > ScalingCalculator.MIN_FLOUR_GRAMS,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = colors.background,
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.surfaceWarm,
                                     contentColor = colors.text
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -272,7 +262,7 @@ fun RecipeScreen(
                                 Text("-50g", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            OutlinedTextField(
+                            TextField(
                                 value = flourInputText,
                                 onValueChange = { raw ->
                                     if (raw.length <= 5 && raw.all { it.isDigit() }) {
@@ -292,9 +282,11 @@ fun RecipeScreen(
                                         focusManager.clearFocus()
                                     }
                                 ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.accent,
-                                    unfocusedBorderColor = colors.border,
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = colors.surfaceWarm,
+                                    unfocusedContainerColor = colors.surfaceWarm,
+                                    focusedIndicatorColor = colors.accent,
+                                    unfocusedIndicatorColor = colors.border.copy(alpha = 0.6f),
                                     focusedTextColor = colors.text,
                                     unfocusedTextColor = colors.text
                                 ),
@@ -309,16 +301,16 @@ fun RecipeScreen(
                                     }
                             )
 
-                            OutlinedButton(
+                            Button(
                                 onClick = {
                                     focusManager.clearFocus()
                                     onAdjustFlourGrams(ScalingCalculator.FLOUR_STEP_GRAMS)
                                 },
                                 enabled = state.flourGrams < ScalingCalculator.MAX_FLOUR_GRAMS,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, colors.border),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = colors.background,
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.surfaceWarm,
                                     contentColor = colors.text
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -351,13 +343,13 @@ fun RecipeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
+                                Button(
                                     onClick = { onLoafCountSelected(state.loafCount - 1) },
                                     enabled = state.loafCount > ScalingCalculator.MIN_LOAF_COUNT,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.surfaceWarm,
                                         contentColor = colors.text
                                     ),
                                     contentPadding = PaddingValues(0.dp),
@@ -379,13 +371,13 @@ fun RecipeScreen(
                                     color = colors.text
                                 )
 
-                                OutlinedButton(
+                                Button(
                                     onClick = { onLoafCountSelected(state.loafCount + 1) },
                                     enabled = state.loafCount < ScalingCalculator.MAX_LOAF_COUNT,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.surfaceWarm,
                                         contentColor = colors.text
                                     ),
                                     contentPadding = PaddingValues(0.dp),
@@ -638,13 +630,13 @@ fun RecipeScreen(
                                     }
                                 }
 
-                                OutlinedButton(
+                                Button(
                                     onClick = { onAdjustAmbientTemp(-1.0) },
                                     enabled = state.ambientTempC > ScalingCalculator.MIN_AMBIENT_TEMP_C,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.surfaceWarm,
                                         contentColor = colors.text
                                     ),
                                     contentPadding = PaddingValues(0.dp),
@@ -666,13 +658,13 @@ fun RecipeScreen(
                                     color = colors.text
                                 )
 
-                                OutlinedButton(
+                                Button(
                                     onClick = { onAdjustAmbientTemp(1.0) },
                                     enabled = state.ambientTempC < ScalingCalculator.MAX_AMBIENT_TEMP_C,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.surfaceWarm,
                                         contentColor = colors.text
                                     ),
                                     contentPadding = PaddingValues(0.dp),
@@ -817,12 +809,12 @@ fun RecipeScreen(
                                             ),
                                             color = colors.textMuted
                                         )
-                                        OutlinedButton(
+                                        Button(
                                             onClick = onStartPauseAutolyse,
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, colors.accentBorder),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = colors.background,
+                                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.accentSoft,
                                                 contentColor = colors.accent
                                             ),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -879,7 +871,6 @@ fun RecipeScreen(
                                     .height(7.dp)
                                     .clip(CircleShape)
                                     .background(colors.surfaceWarm)
-                                    .border(1.dp, colors.border, CircleShape)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -899,19 +890,16 @@ fun RecipeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(
+                                Button(
                                     onClick = onStartPauseAutolyse,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (state.status == TimerStatus.PAUSED) {
-                                            colors.successBorder
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (state.status == TimerStatus.PAUSED) {
+                                            colors.successSoft
                                         } else {
-                                            colors.accentBorder
-                                        }
-                                    ),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                            colors.accentSoft
+                                        },
                                         contentColor = if (state.status == TimerStatus.PAUSED) {
                                             colors.success
                                         } else {
@@ -944,12 +932,12 @@ fun RecipeScreen(
                                     )
                                 }
 
-                                OutlinedButton(
+                                Button(
                                     onClick = onResetAutolyse,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colors.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.background,
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.surfaceWarm,
                                         contentColor = colors.textMuted
                                     ),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -971,8 +959,9 @@ fun RecipeScreen(
                         }
                     }
                 }
-            }
         }
+
+        HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.45f))
 
         // Primary CTA when Prep is the active stage
         if (state.bakeStage == BakeStage.PREPARATION) {
@@ -1116,41 +1105,22 @@ private fun ScaleChip(
     onClick: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
-    if (selected) {
-        Button(
-            onClick = onClick,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accent,
-                contentColor = colors.onAccent
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            modifier = Modifier.height(36.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, colors.border),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = colors.background,
-                contentColor = colors.text
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            modifier = Modifier.height(36.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) colors.accent else colors.surfaceWarm,
+            contentColor = if (selected) colors.onAccent else colors.text
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.height(36.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+        )
     }
 }
 
@@ -1185,13 +1155,13 @@ private fun MixPercentStepperRow(
             ),
             color = colors.textMuted
         )
-        OutlinedButton(
+        Button(
             onClick = onMinus,
             enabled = minusEnabled,
             shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, colors.border),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = colors.background,
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.surfaceWarm,
                 contentColor = colors.text
             ),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -1199,13 +1169,13 @@ private fun MixPercentStepperRow(
         ) {
             Text(text = minusLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        OutlinedButton(
+        Button(
             onClick = onPlus,
             enabled = plusEnabled,
             shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, colors.border),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = colors.background,
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.surfaceWarm,
                 contentColor = colors.text
             ),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),

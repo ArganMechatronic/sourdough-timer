@@ -1,9 +1,7 @@
 package com.sourdough.timer.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +27,7 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -41,14 +40,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberTimePickerState
@@ -99,6 +97,8 @@ fun AppHeader(
     onSyncAllBakes: () -> Unit,
     onRestoreActiveBakes: (String?) -> Unit = {},
     onOpenStats: () -> Unit,
+    onOpenSocial: () -> Unit = {},
+    accountSummary: String? = null,
     modifier: Modifier = Modifier
 ) {
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -106,48 +106,65 @@ fun AppHeader(
     var showServerDialog by remember { mutableStateOf(false) }
     val colors = SourdoughTheme.colors
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp)
-    ) {
-        IconButton(
-            onClick = onOpenStats,
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(40.dp)
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.BarChart,
-                contentDescription = strings.extras.statsTitle,
-                tint = colors.textMuted,
-                modifier = Modifier.size(22.dp)
-            )
-        }
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onOpenStats,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = strings.extras.statsTitle,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onOpenSocial,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = strings.v4.socialTabDesc,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
 
-        Image(
-            painter = painterResource(
-                id = if (christmasMode) R.drawable.ic_brand_emblem_christmas else R.drawable.ic_brand_emblem
-            ),
-            contentDescription = strings.appTitle,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(if (christmasMode) 42.dp else 38.dp)
-        )
-
-        IconButton(
-            onClick = { showSettingsDialog = true },
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(40.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = strings.settingsTitle,
-                tint = colors.textMuted,
-                modifier = Modifier.size(22.dp)
+            Image(
+                painter = painterResource(
+                    id = if (christmasMode) R.drawable.ic_brand_emblem_christmas else R.drawable.ic_brand_emblem
+                ),
+                contentDescription = strings.appTitle,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(if (christmasMode) 42.dp else 38.dp)
             )
+
+            IconButton(
+                onClick = { showSettingsDialog = true },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = strings.settingsTitle,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
+        HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.45f))
     }
 
     if (showSettingsDialog) {
@@ -162,6 +179,7 @@ fun AppHeader(
             feedReminderHour = feedReminderHour,
             feedReminderMinute = feedReminderMinute,
             serverBaseUrl = serverBaseUrl,
+            accountSummary = accountSummary,
             onLanguageSelected = onLanguageSelected,
             onThemeModeSelected = onThemeModeSelected,
             onToggleChristmasMode = onToggleChristmasMode,
@@ -172,6 +190,10 @@ fun AppHeader(
             },
             onOpenFeedTimePicker = { showFeedTimeDialog = true },
             onOpenServerSettings = { showServerDialog = true },
+            onOpenSocial = {
+                showSettingsDialog = false
+                onOpenSocial()
+            },
             onDismiss = { showSettingsDialog = false }
         )
     }
@@ -223,6 +245,7 @@ private fun SettingsDialog(
     feedReminderHour: Int,
     feedReminderMinute: Int,
     serverBaseUrl: String,
+    accountSummary: String?,
     onLanguageSelected: (AppLanguage) -> Unit,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onToggleChristmasMode: (Boolean) -> Unit,
@@ -231,9 +254,11 @@ private fun SettingsDialog(
     onToggleFeedReminder: (Boolean) -> Unit,
     onOpenFeedTimePicker: () -> Unit,
     onOpenServerSettings: () -> Unit,
+    onOpenSocial: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = SourdoughTheme.colors
+    val dividerColor = colors.border.copy(alpha = 0.45f)
     val reminderTimeFormatted = "%02d:%02d".format(
         Locale.US,
         feedReminderHour.coerceIn(0, 23),
@@ -256,7 +281,7 @@ private fun SettingsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Language
                 Row(
@@ -275,7 +300,7 @@ private fun SettingsDialog(
                     )
                 }
 
-                HorizontalDivider(color = colors.border)
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
                 // Appearance / Theme
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -331,7 +356,7 @@ private fun SettingsDialog(
                     )
                 }
 
-                HorizontalDivider(color = colors.border)
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
                 // Alarm Sound
                 Row(
@@ -377,54 +402,47 @@ private fun SettingsDialog(
                     )
                 }
 
-                // Alarm Ringtone Picker Row
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = colors.surfaceWarm,
-                    border = BorderStroke(1.dp, colors.border),
+                // Alarm Ringtone Picker Row (tonal flat row, zero outline)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceWarm)
                         .clickable(onClick = onPickRingtone)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.settingsRingtoneLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.settingsRingtoneLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.text
-                            )
-                            Text(
-                                text = alarmRingtoneTitle?.takeIf { it.isNotBlank() }
-                                    ?: strings.defaultRingtoneLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = alarmRingtoneTitle?.takeIf { it.isNotBlank() }
+                                ?: strings.defaultRingtoneLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
-                HorizontalDivider(color = colors.border)
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
                 // Daily Starter Feed Reminder
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -475,11 +493,11 @@ private fun SettingsDialog(
                     }
 
                     if (feedReminderEnabled) {
-                        OutlinedButton(
+                        Button(
                             onClick = onOpenFeedTimePicker,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colors.accentBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentSoft,
                                 contentColor = colors.accent
                             ),
@@ -501,52 +519,86 @@ private fun SettingsDialog(
                     }
                 }
 
-                HorizontalDivider(color = colors.border)
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
 
-                // Local SQLite Server
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = colors.surfaceWarm,
-                    border = BorderStroke(1.dp, colors.border),
+                // Account / Leaderboard / Family
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenServerSettings)
+                        .background(colors.surfaceWarm)
+                        .clickable(onClick = onOpenSocial)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.v4.socialTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.settingsServerLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.text
-                            )
-                            Text(
-                                text = serverBaseUrl,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = accountSummary ?: strings.v4.accountGuestNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
+
+                // Local SQLite Server (tonal flat row, zero outline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceWarm)
+                        .clickable(onClick = onOpenServerSettings)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Dns,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.settingsServerLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.text
+                        )
+                        Text(
+                            text = serverBaseUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         },
@@ -574,7 +626,6 @@ private fun ThemeModeSelector(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceWarm)
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -614,7 +665,7 @@ private fun ThemeOptionPill(
     Surface(
         shape = RoundedCornerShape(9.dp),
         color = if (active) colors.surface else Color.Transparent,
-        shadowElevation = if (active) 1.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .height(36.dp)
             .clip(RoundedCornerShape(9.dp))
@@ -689,7 +740,6 @@ private fun FeedReminderDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceWarm)
-                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -789,15 +839,17 @@ private fun ServerSettingsDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
+                TextField(
                     value = urlText,
                     onValueChange = { urlText = it },
                     singleLine = true,
                     label = { Text(strings.serverUrlLabel) },
                     placeholder = { Text(strings.serverUrlHint, fontSize = 12.sp) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.accent,
-                        unfocusedBorderColor = colors.border,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceWarm,
+                        unfocusedContainerColor = colors.surfaceWarm,
+                        focusedIndicatorColor = colors.accent,
+                        unfocusedIndicatorColor = colors.border.copy(alpha = 0.6f),
                         focusedTextColor = colors.text,
                         unfocusedTextColor = colors.text
                     ),
@@ -840,11 +892,11 @@ private fun ServerSettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = { onTestConnection(urlText) },
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, colors.accentBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentSoft,
                             contentColor = colors.accent
                         ),
@@ -860,14 +912,14 @@ private fun ServerSettingsDialog(
                         )
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             onSave(urlText)
                             onSyncAllBakes()
                         },
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        colors = ButtonDefaults.outlinedButtonColors(
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = colors.surfaceWarm,
                             contentColor = colors.text
                         ),
@@ -884,12 +936,12 @@ private fun ServerSettingsDialog(
                     }
                 }
 
-                OutlinedButton(
+                Button(
                     onClick = { onRestoreActiveBakes(urlText) },
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.background,
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.surfaceWarm,
                         contentColor = colors.text
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
@@ -935,7 +987,6 @@ private fun LanguageSwitch(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceWarm)
-            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -962,7 +1013,7 @@ private fun LanguagePill(
     Surface(
         shape = RoundedCornerShape(7.dp),
         color = if (active) colors.surface else Color.Transparent,
-        shadowElevation = if (active) 1.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)

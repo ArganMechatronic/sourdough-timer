@@ -3,6 +3,7 @@ package com.sourdough.timer.data
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 data class ScaledSeedItem(
     val sku: String,
@@ -95,6 +96,16 @@ data class ScaledIngredientDisplay(
     val detail: String
 )
 
+data class DynamicBulkProjection(
+    val totalBulkMinutes: Int,
+    val remainingMs: Long,
+    val accumulatedProgress: Double,
+    val steps: List<FermentationStep>,
+    val effectiveTempC: Double
+) {
+    val totalDurationMs: Long get() = totalBulkMinutes * 60_000L
+}
+
 object ScalingCalculator {
 
     const val MIN_FLOUR_GRAMS = 100
@@ -151,6 +162,18 @@ object ScalingCalculator {
         val roundedHalf = (tempC * 2.0).roundToInt() / 2.0
         return roundedHalf.coerceIn(MIN_AMBIENT_TEMP_C, MAX_AMBIENT_TEMP_C)
     }
+
+    fun singleLoafDoughWeightGrams(
+        flourGrams: Int,
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
+    ): Int = ingredients(flourGrams, loafCount, flourMix).singleLoafDoughWeightGrams
+
+    fun totalDoughWeightGrams(
+        flourGrams: Int,
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
+    ): Int = ingredients(flourGrams, loafCount, flourMix).totalDoughWeightGrams
 
     /**
      * Converts a local outdoor air temperature into a realistic indoor kitchen estimate:
@@ -417,6 +440,226 @@ object ScalingCalculator {
         ambientTempC: Double = DEFAULT_AMBIENT_TEMP_C,
         flourMix: FlourMixConfig = FlourMixConfig.DEFAULT
     ): Long = timings(flourGrams, loafCount, ambientTempC, flourMix).bulkDurationMs
+
+    /**
+     * Piecewise Q10 bulk fermentation projection:
+     * - Past progress [0..elapsedMs] integrates [tempSamples] using stage-elapsed ms
+     *   (immune to timer pause/resume wall-clock shifts).
+     * - Future projection [nowMs..finish] integrates remaining progress across [forecastPoints],
+     *   falling back to [currentTempC] beyond the forecast horizon or when forecast is empty.
+     * - [bulkMixFactor] is applied exactly once inside [mixAdjusted22C], never double-counted.
+     * - Checked/triggered steps preserve prior offsets; unchecked remaining folds are placed
+     *   monotonically and safely clamped under temperature spikes.
+     */
+    fun projectDynamicBulk(
+        flourGrams: Int,
+        loafCount: Int = DEFAULT_LOAF_COUNT,
+        currentTempC: Double = DEFAULT_AMBIENT_TEMP_C,
+        flourMix: FlourMixConfig = FlourMixConfig.DEFAULT,
+        tempSamples: List<TempSample> = emptyList(),
+        forecastPoints: List<HourlyTempForecast> = emptyList(),
+        elapsedMs: Long = 0L,
+        nowMs: Long = System.currentTimeMillis(),
+        checkedIds: Set<Int> = emptySet(),
+        triggeredIds: Set<Int> = emptySet(),
+        priorSteps: List<FermentationStep>? = null
+    ): DynamicBulkProjection {
+        val clampedFlour = clampFlourGrams(flourGrams)
+        val clampedLoaves = clampLoafCount(loafCount)
+        val clampedCurrentTemp = clampAmbientTempC(currentTempC)
+        val singleLoafFlour = clampedFlour.toDouble() / clampedLoaves
+        val loafWeightRatio = (singleLoafFlour / 500.0).coerceIn(0.5, 2.5)
+        val baseRefBulkMinutes = (300 + ((loafWeightRatio - 1.0) * 20.0).roundToInt()).coerceIn(270, 360)
+        val mixFactor = bulkMixFactor(flourMix)
+        val mixAdjusted22C = (baseRefBulkMinutes * mixFactor).coerceIn(
+            MIN_BULK_MINUTES.toDouble(),
+            MAX_BULK_MINUTES.toDouble()
+        )
+
+        fun ratePerMin(tempC: Double): Double {
+            val safeT = clampAmbientTempC(tempC)
+            val q10Factor = Q10_FERMENTATION.pow((DEFAULT_AMBIENT_TEMP_C - safeT) / 10.0)
+            return 1.0 / (mixAdjusted22C * q10Factor)
+        }
+
+        val safeElapsedMs = elapsedMs.coerceAtLeast(0L)
+        val pastSamplesRaw = tempSamples
+            .filter { it.elapsedMs in 0L..safeElapsedMs }
+            .sortedBy { it.elapsedMs }
+        val dedupedPast = mutableListOf<TempSample>()
+        for (sample in pastSamplesRaw) {
+            if (dedupedPast.isNotEmpty() && dedupedPast.last().elapsedMs == sample.elapsedMs) {
+                dedupedPast[dedupedPast.lastIndex] = sample
+            } else {
+                dedupedPast += sample
+            }
+        }
+        val pastSegments = when {
+            dedupedPast.isEmpty() -> listOf(TempSample(0L, clampedCurrentTemp))
+            dedupedPast.first().elapsedMs > 0L ->
+                listOf(TempSample(0L, dedupedPast.first().tempC)) + dedupedPast
+            else -> dedupedPast
+        }
+
+        var accumulatedProgress = 0.0
+        var completionMsInPast: Long? = null
+        if (safeElapsedMs > 0L) {
+            for (i in pastSegments.indices) {
+                val segStart = pastSegments[i].elapsedMs.coerceIn(0L, safeElapsedMs)
+                val segEnd = if (i + 1 < pastSegments.size) {
+                    pastSegments[i + 1].elapsedMs.coerceIn(segStart, safeElapsedMs)
+                } else {
+                    safeElapsedMs
+                }
+                val dtMin = (segEnd - segStart) / 60_000.0
+                if (dtMin <= 0.0) continue
+                val rate = ratePerMin(pastSegments[i].tempC)
+                val segProgress = dtMin * rate
+                if (completionMsInPast == null && accumulatedProgress + segProgress >= 1.0 && rate > 0.0) {
+                    val rem = (1.0 - accumulatedProgress).coerceAtLeast(0.0)
+                    completionMsInPast = segStart + ((rem / rate) * 60_000.0).roundToLong()
+                }
+                accumulatedProgress += segProgress
+            }
+        }
+
+        val futureForecast = forecastPoints
+            .filter { it.epochMs >= nowMs }
+            .sortedBy { it.epochMs }
+
+        fun msToReachProgress(targetProgress: Double): Long {
+            if (targetProgress <= accumulatedProgress) return 0L
+            var needed = targetProgress - accumulatedProgress
+            var futureMs = 0L
+
+            if (futureForecast.isNotEmpty()) {
+                val firstEpoch = futureForecast.first().epochMs
+                if (firstEpoch > nowMs) {
+                    val leadMs = firstEpoch - nowMs
+                    val leadMin = leadMs / 60_000.0
+                    val leadRate = ratePerMin(clampedCurrentTemp)
+                    val leadCap = leadMin * leadRate
+                    if (needed <= leadCap) {
+                        return futureMs + ((needed / leadRate) * 60_000.0).roundToLong()
+                    }
+                    needed -= leadCap
+                    futureMs += leadMs
+                }
+
+                for (i in futureForecast.indices) {
+                    val segStart = futureForecast[i].epochMs
+                    val segEnd = if (i + 1 < futureForecast.size) {
+                        futureForecast[i + 1].epochMs.coerceAtLeast(segStart)
+                    } else {
+                        segStart + 3_600_000L
+                    }
+                    val segMs = (segEnd - segStart).coerceAtLeast(0L)
+                    if (segMs <= 0L) continue
+                    val segMin = segMs / 60_000.0
+                    val segRate = ratePerMin(futureForecast[i].kitchenTempC)
+                    val segCap = segMin * segRate
+                    if (needed <= segCap) {
+                        return futureMs + ((needed / segRate) * 60_000.0).roundToLong()
+                    }
+                    needed -= segCap
+                    futureMs += segMs
+                }
+            }
+
+            val tailRate = ratePerMin(clampedCurrentTemp)
+            return futureMs + ((needed / tailRate) * 60_000.0).roundToLong()
+        }
+
+        val remainingMs = msToReachProgress(1.0)
+        val rawTotalMs = if (accumulatedProgress >= 1.0 && completionMsInPast != null) {
+            completionMsInPast
+        } else {
+            safeElapsedMs + remainingMs
+        }
+        val totalBulkMinutes = (rawTotalMs / 60_000.0)
+            .roundToInt()
+            .coerceIn(MIN_BULK_MINUTES, MAX_BULK_MINUTES)
+        val clampedTotalMs = totalBulkMinutes * 60_000L
+        val wasDurationClamped = (accumulatedProgress < 1.0) &&
+            (rawTotalMs < MIN_BULK_MINUTES * 60_000L || rawTotalMs > MAX_BULK_MINUTES * 60_000L)
+        val futureScale = if (wasDurationClamped && remainingMs > 0L) {
+            (clampedTotalMs - safeElapsedMs).coerceAtLeast(0L).toDouble() / remainingMs.toDouble()
+        } else {
+            1.0
+        }
+
+        fun pastMsForProgress(targetProgress: Double): Long? {
+            if (safeElapsedMs <= 0L || targetProgress <= 0.0) return null
+            var acc = 0.0
+            for (i in pastSegments.indices) {
+                val segStart = pastSegments[i].elapsedMs.coerceIn(0L, safeElapsedMs)
+                val segEnd = if (i + 1 < pastSegments.size) {
+                    pastSegments[i + 1].elapsedMs.coerceIn(segStart, safeElapsedMs)
+                } else {
+                    safeElapsedMs
+                }
+                val dtMin = (segEnd - segStart) / 60_000.0
+                if (dtMin <= 0.0) continue
+                val rate = ratePerMin(pastSegments[i].tempC)
+                val segProg = dtMin * rate
+                if (acc + segProg >= targetProgress && rate > 0.0) {
+                    val rem = (targetProgress - acc).coerceAtLeast(0.0)
+                    return segStart + ((rem / rate) * 60_000.0).roundToLong()
+                }
+                acc += segProg
+            }
+            return null
+        }
+
+        fun projectedTargetMs(targetProgress: Double): Long {
+            return if (targetProgress <= accumulatedProgress) {
+                safeElapsedMs
+            } else {
+                safeElapsedMs + (msToReachProgress(targetProgress) * futureScale).roundToLong()
+            }
+        }
+
+        val intervals = (BULK_FOLD_COUNT + 1).toDouble()
+        var prevMin = 0
+        val steps = FERMENTATION_STEPS.map { base ->
+            val stepMinutes = when {
+                base.id == FINAL_BULK_STEP_ID -> totalBulkMinutes
+                base.id in checkedIds || base.id in triggeredIds -> {
+                    val rawPreserved = if (priorSteps != null) {
+                        priorSteps.firstOrNull { it.id == base.id }?.minutes
+                    } else {
+                        pastMsForProgress(base.id / intervals)?.let { (it / 60_000.0).roundToInt() }
+                            ?: (projectedTargetMs(base.id / intervals) / 60_000.0).roundToInt()
+                    } ?: base.minutes
+                    val minBound = prevMin.coerceAtMost(totalBulkMinutes)
+                    val clampedPreserved = rawPreserved.coerceIn(minBound, totalBulkMinutes)
+                    prevMin = clampedPreserved
+                    clampedPreserved
+                }
+                else -> {
+                    val targetP = base.id / intervals
+                    val targetMs = projectedTargetMs(targetP)
+                    val rawMin = (targetMs / 60_000.0).roundToInt()
+                    val minBound = minOf(prevMin + 1, totalBulkMinutes)
+                    val clampedMin = rawMin.coerceIn(minBound, totalBulkMinutes)
+                    prevMin = clampedMin
+                    clampedMin
+                }
+            }
+            base.copy(
+                minutes = stepMinutes,
+                offsetLabel = formatOffsetLabel(stepMinutes)
+            )
+        }
+
+        return DynamicBulkProjection(
+            totalBulkMinutes = totalBulkMinutes,
+            remainingMs = remainingMs,
+            accumulatedProgress = accumulatedProgress,
+            steps = steps,
+            effectiveTempC = clampedCurrentTemp
+        )
+    }
 
     fun formatOffsetLabel(minutes: Int): String {
         val h = minutes / 60

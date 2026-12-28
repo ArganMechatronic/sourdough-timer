@@ -1,0 +1,17 @@
+// Copy this file to Signing.xcconfig (git-ignored) and fill in your personal,
+// family, or release values. Never commit Signing.xcconfig to version control.
+
+// Your 10-character Apple Developer Team ID (from developer.apple.com -> Membership)
+// Leave empty to build for Simulator only.
+DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
+
+// Globally unique Reverse-DNS Bundle Identifier for your personal/family or App Store build
+PRODUCT_BUNDLE_IDENTIFIER = com.example.crumb.sourdough
+
+// Optional: Google Sign-In OAuth 2.0 iOS Client ID (from Google Cloud Console -> Credentials)
+// Format: <client-id-prefix>.apps.googleusercontent.com
+GOOGLE_IOS_CLIENT_ID = your-ios-client-id.apps.googleusercontent.com
+
+// Reversed client ID used as the OAuth redirect URL scheme in Info.plist
+// Format: com.googleusercontent.apps.<client-id-prefix>
+GOOGLE_IOS_URL_SCHEME = com.googleusercontent.apps.your-ios-client-id

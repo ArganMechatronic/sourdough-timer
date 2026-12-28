@@ -131,7 +131,7 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.BULK_FERMENTATION -> {
-            val totalMs = bake.currentStageDurationMs().takeIf { it > 0L } ?: TOTAL_MS
+            val totalMs = bake.currentStageDurationMs(nowMs).takeIf { it > 0L } ?: TOTAL_MS
             if (bake.status == TimerStatus.IDLE || bake.status == TimerStatus.FINISHED) {
                 return OngoingBakeSummary(
                     isActive = false,
@@ -186,7 +186,7 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.FIRST_SHAPING -> {
-            val totalMs = bake.currentStageDurationMs()
+            val totalMs = bake.currentStageDurationMs(nowMs)
             if (bake.status == TimerStatus.IDLE || bake.status == TimerStatus.FINISHED) {
                 return OngoingBakeSummary(
                     isActive = false,
@@ -232,7 +232,7 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.BAKING -> {
-            val tm = bake.currentTimings()
+            val tm = bake.currentTimings(nowMs)
             val totalMs = tm.totalBakingDurationMs
             if (bake.status == TimerStatus.IDLE) {
                 return OngoingBakeSummary(
@@ -333,7 +333,7 @@ fun buildOngoingBakeSummaryForBake(
         }
 
         BakeStage.COMPLETED -> {
-            val totalMs = bake.currentStageDurationMs()
+            val totalMs = bake.currentStageDurationMs(nowMs)
             if (bake.status == TimerStatus.IDLE || bake.status == TimerStatus.FINISHED) {
                 return OngoingBakeSummary(
                     isActive = false,
@@ -385,9 +385,9 @@ private fun ongoingPriorityRank(bake: BakeSession, nowMs: Long): Long {
     return when {
         bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.FINISHED -> 0L
         bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.RUNNING ->
-            1_000_000L + (bake.currentStageDurationMs() - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
+            1_000_000L + (bake.currentStageDurationMs(nowMs) - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
         bake.status == TimerStatus.RUNNING && bake.bakeStage != BakeStage.COLD_PROOF ->
-            2_000_000_000L + (bake.currentStageDurationMs() - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
+            2_000_000_000L + (bake.currentStageDurationMs(nowMs) - bake.currentStageElapsedMs(nowMs)).coerceAtLeast(0L)
         bake.bakeStage == BakeStage.COLD_PROOF -> 3_000_000_000L
         else -> 4_000_000_000L
     }

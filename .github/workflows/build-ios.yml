@@ -1,0 +1,53 @@
+name: Build & Test iOS (Crumb)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  workflow_dispatch:
+
+jobs:
+  crumb-core-spm:
+    name: CrumbCore Swift Package Tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run CrumbCore unit tests
+        working-directory: ios/Packages/CrumbCore
+        run: swift test
+
+  ios-app-xcodebuild:
+    name: XcodeGen + iOS Simulator Build & Test
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Validate Info.plist
+        run: plutil -lint ios/CrumbApp/Resources/Info.plist
+
+      - name: Build and Test CrumbApp on iOS Simulator (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild test \
+            -project CrumbApp.xcodeproj \
+            -scheme CrumbApp \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO

@@ -11,7 +11,8 @@ import java.net.URLEncoder
 class BakeSyncRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val connectTimeoutMs: Int = 5_000,
-    private val readTimeoutMs: Int = 5_000
+    private val readTimeoutMs: Int = 5_000,
+    val googleWebClientId: String = ""
 ) {
 
     suspend fun checkHealth(baseUrl: String): BakeSyncResult<ServerHealthStatus> =
@@ -21,13 +22,15 @@ class BakeSyncRepository(
                 endpointUrl = "$normalized/health",
                 method = "GET",
                 requestBody = null,
+                authToken = null,
                 parser = BakeJsonCodec::parseHealth
             )
         }
 
     suspend fun upsertBake(
         baseUrl: String,
-        payload: BakeSyncPayload
+        payload: BakeSyncPayload,
+        authToken: String? = null
     ): BakeSyncResult<PersistedBakeRecord> = withContext(ioDispatcher) {
         val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
         val encodedUuid = URLEncoder.encode(payload.bakeUuid, Charsets.UTF_8.name())
@@ -36,13 +39,15 @@ class BakeSyncRepository(
             endpointUrl = "$normalized/api/v1/bakes/$encodedUuid",
             method = "PUT",
             requestBody = jsonBody,
+            authToken = authToken,
             parser = BakeJsonCodec::parsePersistedBake
         )
     }
 
     suspend fun submitBake(
         baseUrl: String,
-        payload: BakeSyncPayload
+        payload: BakeSyncPayload,
+        authToken: String? = null
     ): BakeSyncResult<PersistedBakeRecord> = withContext(ioDispatcher) {
         val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
         val jsonBody = BakeJsonCodec.serializeBakePayload(payload)
@@ -50,13 +55,15 @@ class BakeSyncRepository(
             endpointUrl = "$normalized/api/v1/bakes",
             method = "POST",
             requestBody = jsonBody,
+            authToken = authToken,
             parser = BakeJsonCodec::parsePersistedBake
         )
     }
 
     suspend fun syncBakes(
         baseUrl: String,
-        payloads: List<BakeSyncPayload>
+        payloads: List<BakeSyncPayload>,
+        authToken: String? = null
     ): BakeSyncResult<BatchSyncResponse> = withContext(ioDispatcher) {
         val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
         val jsonBody = BakeJsonCodec.serializeBatchSync(payloads)
@@ -64,17 +71,22 @@ class BakeSyncRepository(
             endpointUrl = "$normalized/api/v1/bakes/sync",
             method = "POST",
             requestBody = jsonBody,
+            authToken = authToken,
             parser = BakeJsonCodec::parseBatchSyncResponse
         )
     }
 
-    suspend fun listBakes(baseUrl: String): BakeSyncResult<List<PersistedBakeRecord>> =
+    suspend fun listBakes(
+        baseUrl: String,
+        authToken: String? = null
+    ): BakeSyncResult<List<PersistedBakeRecord>> =
         withContext(ioDispatcher) {
             val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
             executeJsonRequest(
                 endpointUrl = "$normalized/api/v1/bakes",
                 method = "GET",
                 requestBody = null,
+                authToken = authToken,
                 parser = BakeJsonCodec::parseBakeList
             )
         }
@@ -84,7 +96,8 @@ class BakeSyncRepository(
         bakeUuid: String,
         photoBytes: ByteArray,
         mimeType: String = "image/jpeg",
-        caption: String = ""
+        caption: String = "",
+        authToken: String? = null
     ): BakeSyncResult<UploadedPhotoRecord> = withContext(ioDispatcher) {
         if (photoBytes.isEmpty()) {
             return@withContext BakeSyncResult.Failure(
@@ -112,6 +125,9 @@ class BakeSyncRepository(
                 doOutput = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Content-Type", mimeType.ifBlank { "image/jpeg" })
+                if (!authToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${authToken.trim()}")
+                }
                 setFixedLengthStreamingMode(photoBytes.size)
                 outputStream.use { out ->
                     out.write(photoBytes)
@@ -156,7 +172,8 @@ class BakeSyncRepository(
 
     suspend fun fetchBakePhotoBytes(
         baseUrl: String,
-        pathOrUrl: String
+        pathOrUrl: String,
+        authToken: String? = null
     ): BakeSyncResult<ByteArray> = withContext(ioDispatcher) {
         val trimmedPath = pathOrUrl.trim()
         if (trimmedPath.isEmpty()) {
@@ -183,6 +200,9 @@ class BakeSyncRepository(
                 readTimeout = readTimeoutMs
                 useCaches = false
                 setRequestProperty("Accept", "image/*")
+                if (!authToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${authToken.trim()}")
+                }
             }
 
             val status = connection.responseCode
@@ -218,7 +238,8 @@ class BakeSyncRepository(
 
     suspend fun fetchStats(
         baseUrl: String,
-        limit: Int = 12
+        limit: Int = 12,
+        authToken: String? = null
     ): BakeSyncResult<BakeStatsResponse> = withContext(ioDispatcher) {
         val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
         val safeLimit = limit.coerceIn(1, 100)
@@ -226,7 +247,210 @@ class BakeSyncRepository(
             endpointUrl = "$normalized/api/v1/stats?limit=$safeLimit",
             method = "GET",
             requestBody = null,
+            authToken = authToken,
             parser = BakeJsonCodec::parseStatsResponse
+        )
+    }
+
+    suspend fun signInWithGoogle(
+        baseUrl: String,
+        idToken: String,
+        displayName: String? = null,
+        leaderboardOptIn: Boolean? = null
+    ): BakeSyncResult<AuthSessionResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val jsonBody = BakeJsonCodec.serializeGoogleAuthRequest(
+            idToken = idToken,
+            displayName = displayName,
+            leaderboardOptIn = leaderboardOptIn
+        )
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/auth/google",
+            method = "POST",
+            requestBody = jsonBody,
+            authToken = null,
+            parser = BakeJsonCodec::parseAuthSessionResponse
+        )
+    }
+
+    suspend fun logout(
+        baseUrl: String,
+        authToken: String
+    ): BakeSyncResult<Boolean> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/auth/logout",
+            method = "POST",
+            requestBody = "{}",
+            authToken = authToken,
+            parser = { true }
+        )
+    }
+
+    suspend fun fetchMe(
+        baseUrl: String,
+        authToken: String
+    ): BakeSyncResult<AuthUserProfile> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/me",
+            method = "GET",
+            requestBody = null,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseMeResponse
+        )
+    }
+
+    suspend fun updateMe(
+        baseUrl: String,
+        authToken: String,
+        displayName: String? = null,
+        leaderboardOptIn: Boolean? = null
+    ): BakeSyncResult<AuthUserProfile> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val jsonBody = BakeJsonCodec.serializeUpdateProfileRequest(
+            displayName = displayName,
+            leaderboardOptIn = leaderboardOptIn
+        )
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/me",
+            method = "PUT",
+            requestBody = jsonBody,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseMeResponse
+        )
+    }
+
+    suspend fun fetchLeaderboard(
+        baseUrl: String,
+        period: String = "all",
+        authToken: String? = null
+    ): BakeSyncResult<LeaderboardResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val safePeriod = when (period.lowercase()) {
+            "7d", "30d", "all" -> period.lowercase()
+            else -> "all"
+        }
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/leaderboard?period=$safePeriod",
+            method = "GET",
+            requestBody = null,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseLeaderboardResponse
+        )
+    }
+
+    suspend fun fetchUserStats(
+        baseUrl: String,
+        userUuid: String,
+        authToken: String? = null
+    ): BakeSyncResult<UserStatsResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val encodedUuid = URLEncoder.encode(userUuid.trim(), Charsets.UTF_8.name())
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/users/$encodedUuid/stats",
+            method = "GET",
+            requestBody = null,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseUserStatsResponse
+        )
+    }
+
+    suspend fun createFamily(
+        baseUrl: String,
+        authToken: String,
+        name: String
+    ): BakeSyncResult<FamilyInfo> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val jsonBody = "{\"name\":${BakeJsonCodec.quoteString(name.trim())}}"
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families",
+            method = "POST",
+            requestBody = jsonBody,
+            authToken = authToken,
+            parser = { body ->
+                BakeJsonCodec.parseFamilyResponse(body)
+                    ?: throw IllegalArgumentException("Missing 'family' in response.")
+            }
+        )
+    }
+
+    suspend fun joinFamily(
+        baseUrl: String,
+        authToken: String,
+        inviteCode: String
+    ): BakeSyncResult<FamilyInfo> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val jsonBody = "{\"invite_code\":${BakeJsonCodec.quoteString(inviteCode.trim())}}"
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families/join",
+            method = "POST",
+            requestBody = jsonBody,
+            authToken = authToken,
+            parser = { body ->
+                BakeJsonCodec.parseFamilyResponse(body)
+                    ?: throw IllegalArgumentException("Missing 'family' in response.")
+            }
+        )
+    }
+
+    suspend fun fetchCurrentFamily(
+        baseUrl: String,
+        authToken: String
+    ): BakeSyncResult<FamilyInfo?> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families/current",
+            method = "GET",
+            requestBody = null,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseFamilyResponse
+        )
+    }
+
+    suspend fun leaveFamily(
+        baseUrl: String,
+        authToken: String
+    ): BakeSyncResult<Boolean> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families/leave",
+            method = "POST",
+            requestBody = "{}",
+            authToken = authToken,
+            parser = { true }
+        )
+    }
+
+    suspend fun fetchFamilyBakes(
+        baseUrl: String,
+        authToken: String
+    ): BakeSyncResult<FamilyBakesResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families/current/bakes",
+            method = "GET",
+            requestBody = null,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseFamilyBakesResponse
+        )
+    }
+
+    suspend fun performFamilyBakeAction(
+        baseUrl: String,
+        authToken: String,
+        bakeUuid: String,
+        request: FamilyBakeActionRequest
+    ): BakeSyncResult<FamilyBakeActionResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val encodedUuid = URLEncoder.encode(bakeUuid.trim(), Charsets.UTF_8.name())
+        val jsonBody = BakeJsonCodec.serializeFamilyBakeAction(request)
+        executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/families/current/bakes/$encodedUuid/actions",
+            method = "POST",
+            requestBody = jsonBody,
+            authToken = authToken,
+            parser = BakeJsonCodec::parseFamilyBakeActionResponse
         )
     }
 
@@ -234,6 +458,7 @@ class BakeSyncRepository(
         endpointUrl: String,
         method: String,
         requestBody: String?,
+        authToken: String? = null,
         parser: (String) -> T
     ): BakeSyncResult<T> {
         var connection: HttpURLConnection? = null
@@ -245,6 +470,9 @@ class BakeSyncRepository(
                 readTimeout = readTimeoutMs
                 useCaches = false
                 setRequestProperty("Accept", "application/json")
+                if (!authToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${authToken.trim()}")
+                }
                 if (requestBody != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -271,10 +499,16 @@ class BakeSyncRepository(
             } else {
                 val serverMessage = BakeJsonCodec.parseErrorMessage(bodyText)
                     ?: bodyText.ifBlank { "HTTP $status" }
+                val conflictBake = if (status == HttpURLConnection.HTTP_CONFLICT) {
+                    BakeJsonCodec.parseConflictBake(bodyText)
+                } else {
+                    null
+                }
                 BakeSyncResult.Failure(
                     message = serverMessage,
                     httpStatus = status,
-                    isOffline = false
+                    isOffline = false,
+                    conflictBake = conflictBake
                 )
             }
         } catch (exc: IOException) {

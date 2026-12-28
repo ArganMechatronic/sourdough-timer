@@ -49,6 +49,9 @@ class SourdoughDataStore(private val context: Context) {
         val ALARM_RINGTONE_URI = stringPreferencesKey("alarm_ringtone_uri")
         val ALARM_RINGTONE_TITLE = stringPreferencesKey("alarm_ringtone_title")
         val SERVER_BASE_URL = stringPreferencesKey("server_base_url")
+        val AUTH_TOKEN = stringPreferencesKey("auth_token")
+        val AUTH_USER_JSON = stringPreferencesKey("auth_user_json")
+        val FAMILY_INFO_JSON = stringPreferencesKey("family_info_json")
     }
 
     val stateFlow: Flow<SourdoughState> = context.sourdoughDataStore.data.map { prefs ->
@@ -101,7 +104,10 @@ class SourdoughDataStore(private val context: Context) {
             activeBakeId = prefs[Keys.ACTIVE_BAKE_ID],
             alarmRingtoneUri = prefs[Keys.ALARM_RINGTONE_URI],
             alarmRingtoneTitle = prefs[Keys.ALARM_RINGTONE_TITLE],
-            serverBaseUrl = prefs[Keys.SERVER_BASE_URL]
+            serverBaseUrl = prefs[Keys.SERVER_BASE_URL],
+            authToken = prefs[Keys.AUTH_TOKEN],
+            authUserJson = prefs[Keys.AUTH_USER_JSON],
+            familyInfoJson = prefs[Keys.FAMILY_INFO_JSON]
         )
     }
 
@@ -161,6 +167,21 @@ class SourdoughDataStore(private val context: Context) {
             prefs.remove(Keys.ALARM_RINGTONE_TITLE)
         }
         prefs[Keys.SERVER_BASE_URL] = BakeSyncFormatter.normalizeBaseUrl(state.serverBaseUrl)
+        if (!state.authToken.isNullOrBlank()) {
+            prefs[Keys.AUTH_TOKEN] = state.authToken
+        } else {
+            prefs.remove(Keys.AUTH_TOKEN)
+        }
+        if (state.authUser != null) {
+            prefs[Keys.AUTH_USER_JSON] = BakeJsonCodec.serializeAuthUserProfile(state.authUser)
+        } else {
+            prefs.remove(Keys.AUTH_USER_JSON)
+        }
+        if (state.familyState != null) {
+            prefs[Keys.FAMILY_INFO_JSON] = BakeJsonCodec.serializeFamilyInfo(state.familyState)
+        } else {
+            prefs.remove(Keys.FAMILY_INFO_JSON)
+        }
     }
 
     internal companion object {
@@ -192,7 +213,10 @@ class SourdoughDataStore(private val context: Context) {
             alarmRingtoneUri: String? = null,
             alarmRingtoneTitle: String? = null,
             serverBaseUrl: String? = null,
-            bakeExtrasEncoded: String? = null
+            bakeExtrasEncoded: String? = null,
+            authToken: String? = null,
+            authUserJson: String? = null,
+            familyInfoJson: String? = null
         ): SourdoughState {
             val decodedBakes = BakeSessionCodec.decode(bakesEncoded)
             val baseBakes = if (decodedBakes.isNotEmpty()) {
@@ -234,6 +258,21 @@ class SourdoughDataStore(private val context: Context) {
                 resolvedBakes.first().id
             }
 
+            val resolvedAuthUser = authUserJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                try {
+                    BakeJsonCodec.parseAuthUserProfile(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val resolvedFamily = familyInfoJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                try {
+                    BakeJsonCodec.parseFamilyInfo(raw)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
             return SourdoughState(
                 lang = AppLanguage.fromCode(langCode),
                 activeTab = AppTab.fromCode(activeTabCode),
@@ -249,7 +288,10 @@ class SourdoughDataStore(private val context: Context) {
                     serverBaseUrl ?: DEFAULT_SERVER_BASE_URL
                 ),
                 bakes = resolvedBakes,
-                activeBakeId = resolvedActiveId
+                activeBakeId = resolvedActiveId,
+                authToken = authToken?.takeIf { it.isNotBlank() },
+                authUser = resolvedAuthUser,
+                familyState = resolvedFamily
             )
         }
 

@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -157,12 +155,15 @@ class AlarmActivity : ComponentActivity() {
                             )
                         }
 
-                        OutlinedButton(
+                        Button(
                             onClick = { handleSilence(app, targetBake.id) },
                             shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.5.dp, colors.onAlert.copy(alpha = 0.65f)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.onAlert.copy(alpha = 0.15f),
+                            elevation = ButtonDefaults.buttonElevation(
+                                defaultElevation = 0.dp,
+                                pressedElevation = 0.dp
+                            ),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.onAlert.copy(alpha = 0.2f),
                                 contentColor = colors.onAlert
                             ),
                             contentPadding = PaddingValues(vertical = 16.dp),

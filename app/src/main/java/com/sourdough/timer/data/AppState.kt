@@ -108,7 +108,10 @@ data class SourdoughState(
     val alarmRingtoneTitle: String? = null,
     val serverBaseUrl: String = DEFAULT_SERVER_BASE_URL,
     val bakes: List<BakeSession> = listOf(BakeSession()),
-    val activeBakeId: String = BakeSession.DEFAULT_BAKE_ID
+    val activeBakeId: String = BakeSession.DEFAULT_BAKE_ID,
+    val authToken: String? = null,
+    val authUser: AuthUserProfile? = null,
+    val familyState: FamilyInfo? = null
 ) {
     /**
      * Convenience constructor preserving single-bake ergonomics for tests and defaults.
@@ -175,6 +178,9 @@ data class SourdoughState(
         activeBakeId = BakeSession.DEFAULT_BAKE_ID
     )
 
+    val isSignedIn: Boolean
+        get() = !authToken.isNullOrBlank() && authUser != null
+
     val safeBakes: List<BakeSession>
         get() = bakes.ifEmpty { listOf(BakeSession()) }
 
@@ -226,13 +232,16 @@ data class SourdoughState(
     fun effectiveStartTimestamp(nowMs: Long): Long = activeBake.effectiveStartTimestamp(nowMs)
     fun nextPendingStep(nowMs: Long): FermentationStep? = activeBake.nextPendingStep(nowMs)
 
-    fun afterReset(): SourdoughState =
-        copy(activeTab = AppTab.RECIPE).updateActiveBake { it.afterReset() }
+    fun afterReset(nowMs: Long = System.currentTimeMillis()): SourdoughState =
+        copy(activeTab = AppTab.RECIPE).updateActiveBake { it.afterReset(nowMs) }
 
     fun currentTimings(): ScaledTimings = activeBake.currentTimings()
+    fun currentTimings(nowMs: Long): ScaledTimings = activeBake.currentTimings(nowMs)
     fun currentIngredients(): ScaledIngredients = activeBake.currentIngredients()
     fun scaledBulkSteps(): List<FermentationStep> = activeBake.scaledBulkSteps()
+    fun scaledBulkSteps(nowMs: Long): List<FermentationStep> = activeBake.scaledBulkSteps(nowMs)
     fun currentStageDurationMs(): Long = activeBake.currentStageDurationMs()
+    fun currentStageDurationMs(nowMs: Long): Long = activeBake.currentStageDurationMs(nowMs)
     fun fridgeElapsedMs(nowMs: Long): Long = activeBake.fridgeElapsedMs(nowMs)
     fun currentStageElapsedMs(nowMs: Long): Long = activeBake.currentStageElapsedMs(nowMs)
     fun nextPendingScaledStep(nowMs: Long): FermentationStep? = activeBake.nextPendingScaledStep(nowMs)

@@ -1,5 +1,6 @@
 package com.sourdough.timer
 
+import com.sourdough.timer.BuildConfig
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeStage
@@ -12,8 +13,10 @@ import com.sourdough.timer.ui.theme.LightSourdoughColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class UiBrandingAndThemeTest {
 
@@ -97,5 +100,84 @@ class UiBrandingAndThemeTest {
         assertNotEquals(LightSourdoughColors.surface, DarkSourdoughColors.surface)
         assertNotEquals(LightSourdoughColors.text, DarkSourdoughColors.text)
         assertNotEquals(LightSourdoughColors.accent, DarkSourdoughColors.accent)
+    }
+
+    @Test
+    fun uiFilesHaveZeroOutlinedBoxesAndUseHorizontalDividers() {
+        val uiDir = File(locateAppMainDir(), "java/com/sourdough/timer/ui")
+        val uiFiles = uiDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue("Expected UI kotlin files under $uiDir", uiFiles.isNotEmpty())
+
+        val forbidden = listOf(
+            "BorderStroke",
+            "OutlinedCard",
+            "OutlinedButton",
+            "OutlinedTextField",
+            "OutlinedTextFieldDefaults",
+            ".border("
+        )
+        for (file in uiFiles) {
+            val text = file.readText()
+            for (token in forbidden) {
+                assertFalse(
+                    "Forbidden outlined/border token '$token' found in ${file.name}",
+                    text.contains(token)
+                )
+            }
+        }
+
+        val dividerRequiredFiles = listOf(
+            "screens/TimerScreen.kt",
+            "screens/RecipeScreen.kt",
+            "screens/StatsScreen.kt",
+            "screens/SocialScreen.kt",
+            "components/HeaderAndTabs.kt"
+        )
+        for (rel in dividerRequiredFiles) {
+            val f = File(uiDir, rel)
+            assertTrue("Expected UI file $rel", f.exists())
+            assertTrue(
+                "Expected active HorizontalDivider( in $rel",
+                f.readText().contains("HorizontalDivider(")
+            )
+        }
+    }
+
+    @Test
+    fun shapingWeightDynamicBulkDoneNameResetAndSocialUiContractsPresent() {
+        val uiDir = File(locateAppMainDir(), "java/com/sourdough/timer/ui")
+        val timerSrc = File(uiDir, "screens/TimerScreen.kt").readText()
+        assertTrue(timerSrc.contains("shapingPerLoafReadout"))
+        assertTrue(timerSrc.contains("coldProofShapePerLoaf"))
+        assertTrue(timerSrc.contains("dynamicBulkLiveTempLabel"))
+        assertTrue(timerSrc.contains("dynamicBulkForecastLabel"))
+        assertTrue(timerSrc.contains("remember(bake.id, bake.serverUuid)"))
+        assertTrue(timerSrc.contains("FamilyActiveBakesSection"))
+
+        val statsSrc = File(uiDir, "screens/StatsScreen.kt").readText()
+        assertTrue(statsSrc.contains("statsCadenceTitle"))
+        assertTrue(statsSrc.contains("statsWeeklyOutputTitle"))
+        assertTrue(statsSrc.contains("statsFermentationTitle"))
+        assertTrue(statsSrc.contains("statsColdProofDistTitle"))
+        assertTrue(statsSrc.contains("statsSingleVsMultiTitle"))
+        assertTrue(statsSrc.contains("statsHydrationSweetSpotTitle"))
+        assertTrue(statsSrc.contains("statsOutcomesTitle"))
+
+        val socialSrc = File(uiDir, "screens/SocialScreen.kt").readText()
+        assertTrue(socialSrc.contains("signInWithGoogleBtn"))
+        assertTrue(socialSrc.contains("leaderboardTitle"))
+        assertTrue(socialSrc.contains("familyTitle"))
+
+        assertNotNull(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+    }
+
+    private fun locateAppMainDir(): File {
+        val candidates = listOf(
+            File("src/main"),
+            File("app/src/main"),
+            File("/home/argan/sourdough/app/src/main")
+        )
+        return candidates.firstOrNull { it.isDirectory && File(it, "AndroidManifest.xml").exists() }
+            ?: error("Unable to locate app/src/main from user.dir=${System.getProperty("user.dir")}")
     }
 }

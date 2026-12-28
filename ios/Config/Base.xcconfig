@@ -1,0 +1,13 @@
+// Non-secret defaults for Crumb iOS builds and CI.
+// Copy Signing.xcconfig.example to Signing.xcconfig for personal/family or release builds.
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = com.crumb.sourdough.placeholder
+
+// Valid non-empty placeholder values so Info.plist passes plutil/xcodebuild in CI without secrets.
+GOOGLE_IOS_CLIENT_ID = placeholder.apps.googleusercontent.com
+GOOGLE_IOS_URL_SCHEME = com.googleusercontent.apps.placeholder
+
+// Optional local developer signing & OAuth overrides (git-ignored).
+#include? "Signing.xcconfig"

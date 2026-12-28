@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sourdough.timer.BuildConfig
 import com.sourdough.timer.SourdoughApp
 import com.sourdough.timer.alarm.AlarmPlaybackService
 import com.sourdough.timer.alarm.NotificationHelper
@@ -21,18 +22,24 @@ import com.sourdough.timer.data.BakeSyncFormatter
 import com.sourdough.timer.data.BakeSyncRepository
 import com.sourdough.timer.data.BakeSyncResult
 import com.sourdough.timer.data.BakeSyncStatus
+import com.sourdough.timer.data.BakeWorkflowTransitions
+import com.sourdough.timer.data.FamilyBakeActionRequest
+import com.sourdough.timer.data.FamilyBakesResponse
 import com.sourdough.timer.data.FlourAdjustTarget
 import com.sourdough.timer.data.FlourMixConfig
 import com.sourdough.timer.data.FlourMixPreset
 import com.sourdough.timer.data.IngredientSkus
+import com.sourdough.timer.data.LeaderboardResponse
 import com.sourdough.timer.data.OvenPhase
 import com.sourdough.timer.data.PersistedBakeRecord
 import com.sourdough.timer.data.ScalingCalculator
 import com.sourdough.timer.data.SeedAddition
 import com.sourdough.timer.data.SeedType
 import com.sourdough.timer.data.SourdoughState
+import com.sourdough.timer.data.TempSample
 import com.sourdough.timer.data.ThemeMode
 import com.sourdough.timer.data.TimerStatus
+import com.sourdough.timer.data.UserStatsResponse
 import com.sourdough.timer.data.activeStageDurationMs
 import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
@@ -45,11 +52,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 sealed interface ServerHealthUiState {
@@ -66,17 +76,39 @@ sealed interface StatsUiState {
     data class Error(val message: String, val isOffline: Boolean = false) : StatsUiState
 }
 
+sealed interface LeaderboardUiState {
+    data object Idle : LeaderboardUiState
+    data object Loading : LeaderboardUiState
+    data class Loaded(val data: LeaderboardResponse) : LeaderboardUiState
+    data class Error(val message: String) : LeaderboardUiState
+}
+
+sealed interface InspectedUserStatsUiState {
+    data object Idle : InspectedUserStatsUiState
+    data object Loading : InspectedUserStatsUiState
+    data class Loaded(val data: UserStatsResponse) : InspectedUserStatsUiState
+    data class Error(val message: String, val isPrivate: Boolean = false) : InspectedUserStatsUiState
+}
+
+sealed interface FamilyBakesUiState {
+    data object Idle : FamilyBakesUiState
+    data object Loading : FamilyBakesUiState
+    data class Loaded(val data: FamilyBakesResponse) : FamilyBakesUiState
+    data class Error(val message: String) : FamilyBakesUiState
+}
+
 internal data class PhotoSyncOutcome(
     val photoSynced: Boolean,
     val syncStatus: BakeSyncStatus,
-    val lastSyncError: String?
+    val lastSyncError: String?,
+    val syncedVersion: Int? = null
 )
 
 internal object BakeSessionTransitions {
 
     fun toBulkFermentation(bake: BakeSession, nowMs: Long): BakeSession {
         if (bake.bakeStage != BakeStage.PREPARATION) return bake
-        val autolyseElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+        val autolyseElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
         val autolyseMin = (autolyseElapsed / 60_000L).toInt().coerceAtLeast(0)
         return bake.copy(
             accumulatedPrepMs = bake.accumulatedPrepMs + autolyseElapsed,
@@ -93,7 +125,7 @@ internal object BakeSessionTransitions {
 
     fun toFirstShaping(bake: BakeSession, nowMs: Long): BakeSession {
         if (bake.bakeStage != BakeStage.BULK_FERMENTATION) return bake
-        val stageElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+        val stageElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
         val completedFolds = bake.checkedIds.count { it in 1..BULK_FOLD_COUNT }
         val bulkMin = (stageElapsed / 60_000L).toInt().coerceAtLeast(0)
         return bake.copy(
@@ -112,7 +144,7 @@ internal object BakeSessionTransitions {
 
     fun toColdProof(bake: BakeSession, nowMs: Long): BakeSession {
         if (bake.bakeStage != BakeStage.FIRST_SHAPING) return bake
-        val stageElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+        val stageElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
         return bake.copy(
             accumulatedPrepMs = bake.accumulatedPrepMs + stageElapsed,
             bakeStage = BakeStage.COLD_PROOF,
@@ -147,81 +179,17 @@ internal object BakeSessionTransitions {
 
     /**
      * Splits 1 loaf out of a multi-loaf batch in [BakeStage.COLD_PROOF] into a dedicated
-     * [BakeStage.BAKING] session so the remaining `loafCount - 1` loaves stay live on the
-     * fridge chronometer and each loaf records its own cold-proof duration, oven timer,
-     * cooling timer, and photo in SQLite without double-counting flour weight.
+     * [BakeStage.BAKING] session with canonical parent/batch UUID lineage.
      */
     fun splitOneLoafToBaking(
         state: SourdoughState,
         bakeId: String,
         nowMs: Long
-    ): SourdoughState? {
-        val list = state.safeBakes
-        if (list.size >= BakeSession.MAX_CONCURRENT_BAKES) return null
-        val source = list.firstOrNull { it.id == bakeId } ?: return null
-        if (source.bakeStage != BakeStage.COLD_PROOF || source.loafCount <= 1) return null
-
-        val singleFlour = ScalingCalculator.clampFlourGrams(
-            (source.flourGrams.toDouble() / source.loafCount).roundToInt()
-        )
-        val remainingFlour = ScalingCalculator.clampFlourGrams(
-            (source.flourGrams - singleFlour).coerceAtLeast(ScalingCalculator.MIN_FLOUR_GRAMS)
-        )
-        val remainingLoaves = (source.loafCount - 1).coerceAtLeast(1)
-
-        val fridgeElapsed = source.fridgeElapsedMs(nowMs)
-        val coldProofMin = (fridgeElapsed / 60_000L).toInt().coerceAtLeast(0)
-        val nextSlot = BakeSession.allocateNextSlot(list)
-        val childId = "bake-${UUID.randomUUID()}"
-
-        val updatedSource = source.copy(
-            flourGrams = remainingFlour,
-            loafCount = remainingLoaves
-        )
-
-        val childLoaf = BakeSession(
-            id = childId,
-            slot = nextSlot,
-            name = source.name.trim(),
-            createdAtMs = nowMs,
-            flourGrams = singleFlour,
-            loafCount = 1,
-            bakeStage = BakeStage.BAKING,
-            ovenPhase = OvenPhase.CLOSED,
-            fridgeStartTimestamp = null,
-            accumulatedPrepMs = source.accumulatedPrepMs + fridgeElapsed,
-            checkedIngredients = source.checkedIngredients,
-            status = TimerStatus.IDLE,
-            startTimestamp = null,
-            pausedElapsedMs = 0L,
-            checkedIds = emptySet(),
-            triggeredIds = emptySet(),
-            activeAlertId = null,
-            serverUuid = UUID.randomUUID().toString(),
-            syncStatus = BakeSyncStatus.IDLE,
-            lastSyncError = null,
-            flourMix = source.flourMix,
-            localPhotoPath = null,
-            photoSynced = false,
-            completedFoldCount = source.completedFoldCount,
-            autolyseActualMinutes = source.autolyseActualMinutes,
-            bulkActualMinutes = source.bulkActualMinutes,
-            coldProofActualMinutes = coldProofMin,
-            bakeActualMinutes = 0,
-            coolingActualMinutes = 0,
-            ambientTempC = source.ambientTempC
-        )
-
-        val updatedList = list.map { if (it.id == source.id) updatedSource else it } + childLoaf
-        return state.copy(
-            bakes = updatedList,
-            activeBakeId = childId
-        )
-    }
+    ): SourdoughState? = BakeWorkflowTransitions.splitOneLoafToBaking(state, bakeId, nowMs)
 
     fun toCooling(bake: BakeSession, nowMs: Long): BakeSession {
         if (bake.bakeStage != BakeStage.BAKING) return bake
-        val bakeElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+        val bakeElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
         val bakeMin = (bakeElapsed / 60_000L).toInt().coerceAtLeast(0)
         return bake.copy(
             accumulatedPrepMs = bake.accumulatedPrepMs + bakeElapsed,
@@ -241,7 +209,7 @@ internal object BakeSessionTransitions {
             return bake
         }
         val stageElapsed = if (bake.bakeStage == BakeStage.BAKING) {
-            bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+            bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
         } else {
             0L
         }
@@ -251,7 +219,7 @@ internal object BakeSessionTransitions {
             bake.bakeActualMinutes
         }
         val coolingMin = if (bake.bakeStage == BakeStage.COMPLETED) {
-            val coolingElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs())
+            val coolingElapsed = bake.currentStageElapsedMs(nowMs).coerceIn(0L, bake.currentStageDurationMs(nowMs))
             (coolingElapsed / 60_000L).toInt().coerceAtLeast(0)
         } else {
             bake.coolingActualMinutes
@@ -263,7 +231,7 @@ internal object BakeSessionTransitions {
             bakeStage = BakeStage.COMPLETED,
             status = TimerStatus.FINISHED,
             startTimestamp = null,
-            pausedElapsedMs = bake.currentStageDurationMs(),
+            pausedElapsedMs = bake.currentStageDurationMs(nowMs),
             activeAlertId = null
         )
     }
@@ -308,7 +276,7 @@ internal object BakeSessionTransitions {
             ambientTempC = bake.ambientTempC,
             flourMix = bake.flourMix
         )
-        val currentTimings = bake.currentTimings()
+        val currentTimings = bake.currentTimings(nowMs)
         val currentMinutes = currentTimings.ovenDurationMinutes(phase)
         val baseMinutes = baseTimings.ovenDurationMinutes(phase)
 
@@ -388,7 +356,7 @@ internal object BakeSessionTransitions {
         ) to restoredCount
     }
 
-    private fun persistedRecordToBakeSession(
+    fun persistedRecordToBakeSession(
         rec: PersistedBakeRecord,
         slot: Int,
         nowMs: Long
@@ -430,7 +398,76 @@ internal object BakeSessionTransitions {
             coolingActualMinutes = rec.coolingMinutes.coerceAtLeast(0),
             ambientTempC = ScalingCalculator.clampAmbientTempC(
                 rec.ambientTempC ?: ScalingCalculator.DEFAULT_AMBIENT_TEMP_C
-            )
+            ),
+            ovenClosedDeltaMin = rec.ovenClosedDeltaMin,
+            ovenOpenDeltaMin = rec.ovenOpenDeltaMin,
+            ovenUpsideDownDeltaMin = rec.ovenUpsideDownDeltaMin,
+            parentBakeUuid = rec.parentBakeUuid,
+            batchUuid = rec.batchUuid,
+            version = rec.version.coerceAtLeast(1),
+            shareWithFamily = rec.shareWithFamily,
+            lastUpdatedByName = rec.lastUpdatedByName,
+            tempSamples = rec.tempSamples,
+            forecastPoints = rec.forecastPoints
+        )
+    }
+
+    /**
+     * Applies a remote family/server update onto a local [BakeSession] only when
+     * `remote.version > local.version` (or [force] is true on conflict resolution).
+     */
+    fun mergeRemoteBakeSession(
+        local: BakeSession,
+        remote: PersistedBakeRecord,
+        force: Boolean = false
+    ): BakeSession {
+        if (!force && remote.version <= local.version) return local
+        val stage = BakeStage.fromCode(remote.bakeStage)
+        val status = TimerStatus.fromCode(remote.timerStatus)
+        val ovenPhase = OvenPhase.fromCode(remote.ovenPhase)
+        val flourMix = reconstructFlourMix(remote)
+        val newChecked = remote.checkedSteps.toSet()
+        val clearAlert = local.activeAlertId != null &&
+            (local.bakeStage != stage || local.activeAlertId in newChecked)
+
+        return local.copy(
+            name = remote.breadCooked.trim(),
+            flourGrams = ScalingCalculator.clampFlourGrams(remote.flourGrams),
+            loafCount = ScalingCalculator.clampLoafCount(remote.loafCount),
+            bakeStage = stage,
+            ovenPhase = ovenPhase,
+            fridgeStartTimestamp = remote.fridgeStartMs,
+            accumulatedPrepMs = remote.accumulatedPrepMs.coerceAtLeast(0L),
+            checkedIngredients = remote.checkedIngredients.toSet(),
+            status = status,
+            startTimestamp = remote.stageStartMs ?: remote.fridgeStartMs,
+            pausedElapsedMs = remote.pausedElapsedMs.coerceAtLeast(0L),
+            checkedIds = newChecked,
+            activeAlertId = if (clearAlert) null else local.activeAlertId,
+            serverUuid = remote.bakeUuid,
+            syncStatus = BakeSyncStatus.SYNCED,
+            lastSyncError = null,
+            flourMix = flourMix,
+            photoSynced = local.photoSynced || remote.photoCount > 0,
+            completedFoldCount = remote.completedFoldCount.coerceAtLeast(0),
+            autolyseActualMinutes = remote.autolyseMinutes.coerceAtLeast(0),
+            bulkActualMinutes = remote.bulkMinutes.coerceAtLeast(0),
+            coldProofActualMinutes = remote.coldProofMinutes.coerceAtLeast(0),
+            bakeActualMinutes = remote.bakeMinutes.coerceAtLeast(0),
+            coolingActualMinutes = remote.coolingMinutes.coerceAtLeast(0),
+            ambientTempC = ScalingCalculator.clampAmbientTempC(
+                remote.ambientTempC ?: local.ambientTempC
+            ),
+            ovenClosedDeltaMin = remote.ovenClosedDeltaMin,
+            ovenOpenDeltaMin = remote.ovenOpenDeltaMin,
+            ovenUpsideDownDeltaMin = remote.ovenUpsideDownDeltaMin,
+            parentBakeUuid = remote.parentBakeUuid,
+            batchUuid = remote.batchUuid.ifBlank { local.batchUuid },
+            version = remote.version.coerceAtLeast(1),
+            shareWithFamily = remote.shareWithFamily,
+            lastUpdatedByName = remote.lastUpdatedByName,
+            tempSamples = remote.tempSamples.ifEmpty { local.tempSamples },
+            forecastPoints = remote.forecastPoints.ifEmpty { local.forecastPoints }
         )
     }
 
@@ -480,19 +517,25 @@ internal object BakeSessionTransitions {
     fun clearLoafPhoto(bake: BakeSession): BakeSession =
         bake.copy(localPhotoPath = null, photoSynced = false)
 
+    fun shouldPollFamilyBakes(state: SourdoughState): Boolean =
+        state.isSignedIn && state.familyState != null
+
     suspend fun syncBakePhotoIfNeeded(
         bake: BakeSession,
         baseUrl: String,
         syncRepository: BakeSyncRepository,
         readPhotoBytes: suspend (String) -> ByteArray?,
-        missingFileError: String
+        missingFileError: String,
+        authToken: String? = null,
+        syncedVersion: Int? = null
     ): PhotoSyncOutcome {
         val photoPath = bake.localPhotoPath?.takeIf { it.isNotBlank() }
         if (photoPath == null || bake.photoSynced) {
             return PhotoSyncOutcome(
                 photoSynced = bake.photoSynced,
                 syncStatus = BakeSyncStatus.SYNCED,
-                lastSyncError = null
+                lastSyncError = null,
+                syncedVersion = syncedVersion
             )
         }
         val bytes = readPhotoBytes(photoPath)
@@ -500,7 +543,8 @@ internal object BakeSessionTransitions {
             return PhotoSyncOutcome(
                 photoSynced = false,
                 syncStatus = BakeSyncStatus.FAILED,
-                lastSyncError = missingFileError
+                lastSyncError = missingFileError,
+                syncedVersion = syncedVersion
             )
         }
         return when (
@@ -509,18 +553,21 @@ internal object BakeSessionTransitions {
                 bakeUuid = bake.serverUuid,
                 photoBytes = bytes,
                 mimeType = "image/jpeg",
-                caption = bake.name
+                caption = bake.name,
+                authToken = authToken
             )
         ) {
             is BakeSyncResult.Success -> PhotoSyncOutcome(
                 photoSynced = true,
                 syncStatus = BakeSyncStatus.SYNCED,
-                lastSyncError = null
+                lastSyncError = null,
+                syncedVersion = syncedVersion
             )
             is BakeSyncResult.Failure -> PhotoSyncOutcome(
                 photoSynced = false,
                 syncStatus = BakeSyncStatus.FAILED,
-                lastSyncError = photoRes.message
+                lastSyncError = photoRes.message,
+                syncedVersion = syncedVersion
             )
         }
     }
@@ -532,21 +579,25 @@ internal object BakeSessionTransitions {
         nowMs: Long,
         syncRepository: BakeSyncRepository,
         readPhotoBytes: suspend (String) -> ByteArray?,
-        missingFileError: String
+        missingFileError: String,
+        authToken: String? = null
     ): PhotoSyncOutcome {
         val payload = BakeSyncFormatter.buildBakeRecord(bake, lang, nowMs)
-        return when (val res = syncRepository.upsertBake(baseUrl, payload)) {
+        return when (val res = syncRepository.upsertBake(baseUrl, payload, authToken = authToken)) {
             is BakeSyncResult.Success -> syncBakePhotoIfNeeded(
                 bake = bake,
                 baseUrl = baseUrl,
                 syncRepository = syncRepository,
                 readPhotoBytes = readPhotoBytes,
-                missingFileError = missingFileError
+                missingFileError = missingFileError,
+                authToken = authToken,
+                syncedVersion = res.data.version
             )
             is BakeSyncResult.Failure -> PhotoSyncOutcome(
                 photoSynced = bake.photoSynced,
                 syncStatus = BakeSyncStatus.FAILED,
-                lastSyncError = res.message
+                lastSyncError = res.message,
+                syncedVersion = null
             )
         }
     }
@@ -557,7 +608,15 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     private val app = application as SourdoughApp
     private val dataStore = app.dataStore
     private val alarmScheduler = app.alarmScheduler
-    private val syncRepository = app.bakeSyncRepository
+    private val syncRepository: BakeSyncRepository =
+        if (app.bakeSyncRepository.googleWebClientId == BuildConfig.GOOGLE_WEB_CLIENT_ID) {
+            app.bakeSyncRepository
+        } else {
+            BakeSyncRepository(googleWebClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID)
+        }
+
+    val googleWebClientId: String
+        get() = syncRepository.googleWebClientId
 
     val state: StateFlow<SourdoughState> = dataStore.stateFlow.stateIn(
         scope = viewModelScope,
@@ -583,7 +642,27 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     private val _statsState = MutableStateFlow<StatsUiState>(StatsUiState.Idle)
     val statsState: StateFlow<StatsUiState> = _statsState.asStateFlow()
 
+    private val _authBusy = MutableStateFlow(false)
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
+
+    private val _leaderboardPeriod = MutableStateFlow("all")
+    val leaderboardPeriod: StateFlow<String> = _leaderboardPeriod.asStateFlow()
+
+    private val _leaderboardState = MutableStateFlow<LeaderboardUiState>(LeaderboardUiState.Idle)
+    val leaderboardState: StateFlow<LeaderboardUiState> = _leaderboardState.asStateFlow()
+
+    private val _inspectedUserStatsState = MutableStateFlow<InspectedUserStatsUiState>(InspectedUserStatsUiState.Idle)
+    val inspectedUserStatsState: StateFlow<InspectedUserStatsUiState> = _inspectedUserStatsState.asStateFlow()
+
+    private val _familyBakesState = MutableStateFlow<FamilyBakesUiState>(FamilyBakesUiState.Idle)
+    val familyBakesState: StateFlow<FamilyBakesUiState> = _familyBakesState.asStateFlow()
+
+    private val _familyActionBusy = MutableStateFlow(false)
+    val familyActionBusy: StateFlow<Boolean> = _familyActionBusy.asStateFlow()
+
     private var pendingCameraFile: File? = null
+    private val lastAutoTempRefreshMs = ConcurrentHashMap<String, Long>()
+    private val familyPollingSubscribers = MutableStateFlow(0)
 
     init {
         viewModelScope.launch {
@@ -593,6 +672,34 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 checkForegroundTriggers(now)
                 delay(500L)
             }
+        }
+        viewModelScope.launch {
+            state
+                .map { it.isSignedIn to it.familyState?.id }
+                .distinctUntilChanged()
+                .collect { (signedIn, familyId) ->
+                    if (signedIn && familyId != null) {
+                        refreshFamilyBakes(silent = true)
+                    } else {
+                        _familyBakesState.value = FamilyBakesUiState.Idle
+                    }
+                }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(5_000L)
+                val current = state.value
+                if (BakeSessionTransitions.shouldPollFamilyBakes(current)) {
+                    refreshFamilyBakes(silent = true)
+                }
+            }
+        }
+    }
+
+    fun setFamilyPollingVisible(visible: Boolean) {
+        familyPollingSubscribers.value = if (visible) 1 else 0
+        if (visible && state.value.isSignedIn && state.value.familyState != null) {
+            refreshFamilyBakes(silent = true)
         }
     }
 
@@ -628,7 +735,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
         // Safety overtime alarm check after oven baking completes while bread is still unconfirmed
         if (bake.bakeStage == BakeStage.BAKING && bake.status == TimerStatus.FINISHED) {
-            val timings = bake.currentTimings()
+            val timings = bake.currentTimings(now)
             val overtimeId = BakeAlarmTarget.TARGET_ID_OVEN_OVERTIME
             val overtimeTriggerAt =
                 startTs + timings.totalBakingDurationMs + BakeAlarmTarget.OVEN_OVERTIME_DELAY_MS
@@ -652,7 +759,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 val updatedBake = updated.findBake(bake.id) ?: return
-                val target = resolveAlarmTarget(overtimeId, updatedBake) ?: return
+                val target = resolveAlarmTarget(overtimeId, updatedBake, now) ?: return
                 fireAlarmForTarget(target, overtimeTriggerAt, updated, updatedBake)
                 syncOngoingBakeNotification(updated, now)
             }
@@ -687,7 +794,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val updatedBake = updated.findBake(bake.id) ?: return
                 if (targetId !in bake.checkedIds) {
-                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val target = resolveAlarmTarget(targetId, updatedBake, now) ?: return
                     val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
                     fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
@@ -695,8 +802,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             BakeStage.BULK_FERMENTATION -> {
-                val steps = bake.scaledBulkSteps()
-                val stageDurationMs = bake.currentTimings().bulkDurationMs
+                val lastRefresh = lastAutoTempRefreshMs[bake.id] ?: 0L
+                if (now - lastRefresh >= BULK_AUTO_TEMP_REFRESH_INTERVAL_MS) {
+                    lastAutoTempRefreshMs[bake.id] = now
+                    viewModelScope.launch {
+                        refreshBulkTemperatureIfNeeded(bake.id, now, force = false)
+                    }
+                }
+
+                val steps = bake.scaledBulkSteps(now)
+                val stageDurationMs = bake.currentTimings(now).bulkDurationMs
                 val elapsed = bake.currentStageElapsedMs(now)
                 val newlyDue = steps.filter { step ->
                     elapsed >= step.offsetMs && step.id !in bake.triggeredIds
@@ -742,7 +857,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             BakeStage.FIRST_SHAPING -> {
-                val stageDurationMs = activeStageDurationMs(bake)
+                val stageDurationMs = activeStageDurationMs(bake, now)
                 val elapsed = bake.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
 
@@ -766,7 +881,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val updatedBake = updated.findBake(bake.id) ?: return
                 if (targetId !in bake.checkedIds) {
-                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val target = resolveAlarmTarget(targetId, updatedBake, now) ?: return
                     val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
                     fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
@@ -774,7 +889,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             BakeStage.BAKING -> {
-                val timings = bake.currentTimings()
+                val timings = bake.currentTimings(now)
                 val stageDurationMs = timings.totalBakingDurationMs
                 val elapsed = bake.currentStageElapsedMs(now)
                 val newlyDuePhases = OvenPhase.entries.filter { phase ->
@@ -820,7 +935,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val updatedBake = updated.findBake(bake.id) ?: return
                 if (latestPhase != null && latestTargetId != null && latestTargetId !in bake.checkedIds) {
-                    val target = resolveAlarmTarget(latestTargetId, updatedBake) ?: return
+                    val target = resolveAlarmTarget(latestTargetId, updatedBake, now) ?: return
                     val scheduledAt =
                         (updatedBake.startTimestamp ?: now) + timings.ovenPhaseEndOffsetMs(latestPhase)
                     fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
@@ -829,7 +944,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             BakeStage.COMPLETED -> {
-                val stageDurationMs = activeStageDurationMs(bake)
+                val stageDurationMs = activeStageDurationMs(bake, now)
                 val elapsed = bake.currentStageElapsedMs(now)
                 if (elapsed < stageDurationMs) return
 
@@ -853,7 +968,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val updatedBake = updated.findBake(bake.id) ?: return
                 if (targetId !in bake.checkedIds) {
-                    val target = resolveAlarmTarget(targetId, updatedBake) ?: return
+                    val target = resolveAlarmTarget(targetId, updatedBake, now) ?: return
                     val scheduledAt = (updatedBake.startTimestamp ?: now) + stageDurationMs
                     fireAlarmForTarget(target, scheduledAt, updated, updatedBake)
                 }
@@ -963,6 +1078,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val removedPhotoPath = targetBake.localPhotoPath
 
         alarmScheduler.cancelBakeAlarms(targetBake.slot)
+        lastAutoTempRefreshMs.remove(bakeId)
         if (targetBake.activeAlertId != null) {
             AlarmPlaybackService.stop(app)
         }
@@ -1075,15 +1191,28 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun canEditTemperature(bake: BakeSession): Boolean =
+        !bake.isScalingLocked() ||
+            (bake.bakeStage == BakeStage.BULK_FERMENTATION && bake.status != TimerStatus.FINISHED)
+
     fun setAmbientTempC(tempC: Double) {
-        if (state.value.isScalingLocked()) return
+        val activeBake = state.value.activeBake
+        if (!canEditTemperature(activeBake)) return
         val clamped = ScalingCalculator.clampAmbientTempC(tempC)
-        val activeId = state.value.activeBake.id
+        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            persistSessionChange(activeId) { b ->
-                if (b.isScalingLocked()) return@persistSessionChange b
-                b.copy(ambientTempC = clamped)
+            val updated = persistSessionChange(activeBake.id) { b ->
+                if (!canEditTemperature(b)) return@persistSessionChange b
+                BakeWorkflowTransitions.recordTemperatureChange(b, clamped, now)
             }
+            val updatedBake = updated.findBake(activeBake.id) ?: return@launch
+            if (updatedBake.bakeStage == BakeStage.BULK_FERMENTATION &&
+                updatedBake.status == TimerStatus.RUNNING
+            ) {
+                alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
+                syncOngoingBakeNotification(updated, now)
+            }
+            syncIfSharedWithFamily(updated, updatedBake)
         }
     }
 
@@ -1092,25 +1221,50 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun detectAmbientTemp(onRequestLocationPermission: () -> Unit) {
-        if (state.value.isScalingLocked() || _isDetectingTemp.value) return
-        val activeId = state.value.activeBake.id
+        val activeBake = state.value.activeBake
+        if (!canEditTemperature(activeBake) || _isDetectingTemp.value) return
+        val activeId = activeBake.id
         val tr = Strings.forLang(state.value.lang)
+        val now = System.currentTimeMillis()
         viewModelScope.launch {
             _isDetectingTemp.value = true
             try {
                 when (val result = AmbientTemperatureRepository.detectTemperature(app)) {
                     is AmbientTempResult.SensorReading -> {
-                        persistSessionChange(activeId) { b ->
-                            if (b.isScalingLocked()) return@persistSessionChange b
-                            b.copy(ambientTempC = result.tempC)
+                        val updated = persistSessionChange(activeId) { b ->
+                            if (!canEditTemperature(b)) return@persistSessionChange b
+                            BakeWorkflowTransitions.recordTemperatureChange(b, result.tempC, now)
                         }
+                        val updatedBake = updated.findBake(activeId)
+                        if (updatedBake != null &&
+                            updatedBake.bakeStage == BakeStage.BULK_FERMENTATION &&
+                            updatedBake.status == TimerStatus.RUNNING
+                        ) {
+                            alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
+                            syncOngoingBakeNotification(updated, now)
+                        }
+                        syncIfSharedWithFamily(updated, updatedBake)
                         emitToast(tr.extras.toastTempFromSensor(formatTempC(result.tempC)))
                     }
                     is AmbientTempResult.WeatherReading -> {
-                        persistSessionChange(activeId) { b ->
-                            if (b.isScalingLocked()) return@persistSessionChange b
-                            b.copy(ambientTempC = result.estimatedKitchenTempC)
+                        val updated = persistSessionChange(activeId) { b ->
+                            if (!canEditTemperature(b)) return@persistSessionChange b
+                            BakeWorkflowTransitions.recordTemperatureChange(
+                                bake = b,
+                                newTempC = result.estimatedKitchenTempC,
+                                nowMs = now,
+                                newForecastPoints = result.hourlyForecast
+                            )
                         }
+                        val updatedBake = updated.findBake(activeId)
+                        if (updatedBake != null &&
+                            updatedBake.bakeStage == BakeStage.BULK_FERMENTATION &&
+                            updatedBake.status == TimerStatus.RUNNING
+                        ) {
+                            alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
+                            syncOngoingBakeNotification(updated, now)
+                        }
+                        syncIfSharedWithFamily(updated, updatedBake)
                         emitToast(
                             tr.extras.toastTempFromWeather(
                                 formatTempC(result.outdoorTempC),
@@ -1128,6 +1282,57 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             } finally {
                 _isDetectingTemp.value = false
             }
+        }
+    }
+
+    private suspend fun refreshBulkTemperatureIfNeeded(
+        bakeId: String,
+        nowMs: Long,
+        force: Boolean = false
+    ) {
+        val current = state.value
+        val bake = current.findBake(bakeId) ?: return
+        if (bake.bakeStage != BakeStage.BULK_FERMENTATION || bake.status != TimerStatus.RUNNING) return
+
+        val lastRefresh = lastAutoTempRefreshMs[bakeId] ?: 0L
+        if (!force && nowMs - lastRefresh < BULK_AUTO_TEMP_REFRESH_INTERVAL_MS) return
+
+        val hasSensor = AmbientTemperatureRepository.hasAmbientTemperatureSensor(app)
+        val hasLoc = AmbientTemperatureRepository.hasLocationPermission(app)
+        if (!hasSensor && !hasLoc) return
+
+        lastAutoTempRefreshMs[bakeId] = nowMs
+        when (val result = AmbientTemperatureRepository.detectTemperature(app)) {
+            is AmbientTempResult.SensorReading -> {
+                val updated = persistSessionChange(bakeId) { b ->
+                    if (b.bakeStage != BakeStage.BULK_FERMENTATION || b.status != TimerStatus.RUNNING) {
+                        return@persistSessionChange b
+                    }
+                    BakeWorkflowTransitions.recordTemperatureChange(b, result.tempC, nowMs)
+                }
+                val updatedBake = updated.findBake(bakeId) ?: return
+                alarmScheduler.scheduleAlarmsForBake(updatedBake, nowMs)
+                syncOngoingBakeNotification(updated, nowMs)
+                syncIfSharedWithFamily(updated, updatedBake)
+            }
+            is AmbientTempResult.WeatherReading -> {
+                val updated = persistSessionChange(bakeId) { b ->
+                    if (b.bakeStage != BakeStage.BULK_FERMENTATION || b.status != TimerStatus.RUNNING) {
+                        return@persistSessionChange b
+                    }
+                    BakeWorkflowTransitions.recordTemperatureChange(
+                        bake = b,
+                        newTempC = result.estimatedKitchenTempC,
+                        nowMs = nowMs,
+                        newForecastPoints = result.hourlyForecast
+                    )
+                }
+                val updatedBake = updated.findBake(bakeId) ?: return
+                alarmScheduler.scheduleAlarmsForBake(updatedBake, nowMs)
+                syncOngoingBakeNotification(updated, nowMs)
+                syncIfSharedWithFamily(updated, updatedBake)
+            }
+            else -> Unit
         }
     }
 
@@ -1258,23 +1463,33 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val activeBake = current.activeBake
         val tr = Strings.forLang(current.lang)
         val now = System.currentTimeMillis()
-        val stageDurationMs = activeBake.currentStageDurationMs()
+        val stageDurationMs = activeBake.currentStageDurationMs(now)
 
         when (activeBake.status) {
             TimerStatus.IDLE -> {
                 viewModelScope.launch {
                     val updated = dataStore.updateState { s ->
                         s.updateBake(activeBake.id) { b ->
+                            val seededSamples = if (b.bakeStage == BakeStage.BULK_FERMENTATION && b.tempSamples.isEmpty()) {
+                                listOf(TempSample(0L, b.ambientTempC))
+                            } else {
+                                b.tempSamples
+                            }
                             b.copy(
                                 status = TimerStatus.RUNNING,
                                 startTimestamp = now,
-                                pausedElapsedMs = 0L
+                                pausedElapsedMs = 0L,
+                                tempSamples = seededSamples
                             )
                         }
                     }
                     val updatedBake = updated.findBake(activeBake.id) ?: return@launch
                     alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
                     syncOngoingBakeNotification(updated, now)
+                    if (updatedBake.bakeStage == BakeStage.BULK_FERMENTATION) {
+                        launch { refreshBulkTemperatureIfNeeded(updatedBake.id, now, force = true) }
+                    }
+                    syncIfSharedWithFamily(updated, updatedBake)
                     emitToast(
                         if (updatedBake.bakeStage == BakeStage.BULK_FERMENTATION) {
                             tr.toastStarted
@@ -1298,6 +1513,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     val updatedBake = updated.findBake(activeBake.id) ?: return@launch
                     alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
                     syncOngoingBakeNotification(updated, now)
+                    syncIfSharedWithFamily(updated, updatedBake)
                     emitToast(tr.toastResumed)
                 }
             }
@@ -1317,6 +1533,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                         AlarmPlaybackService.stop(app)
                     }
                     syncOngoingBakeNotification(updated, now)
+                    syncIfSharedWithFamily(updated, updated.findBake(activeBake.id))
                     emitToast(tr.toastPaused)
                 }
             }
@@ -1362,6 +1579,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
             syncOngoingBakeNotification(updated)
+            syncIfSharedWithFamily(updated, updated.findBake(activeBake.id))
         }
     }
 
@@ -1455,6 +1673,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
             }
             syncOngoingBakeNotification(updated, now)
+            syncIfSharedWithFamily(updated, updatedBake)
         }
     }
 
@@ -1483,12 +1702,59 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 remainingAfterSplit = split.findBake(activeBake.id)?.loafCount ?: 0
                 split
             }
-            if (spawnedId != null) {
+            val childId = spawnedId
+            if (childId != null) {
                 syncOngoingBakeNotification(updated, now)
                 emitToast(tr.extras.toastLoafSplitToOven(remainingAfterSplit))
-                launch { syncBakeInternal(spawnedId!!, showToast = false) }
+                launch { syncPairAtomically(listOf(activeBake.id, childId), now) }
             } else {
                 emitToast(tr.toastMaxBakes)
+            }
+        }
+    }
+
+    private suspend fun syncPairAtomically(bakeIds: List<String>, nowMs: Long) {
+        val current = dataStore.getCurrentState()
+        val pairBakes = bakeIds.mapNotNull { current.findBake(it) }
+        if (pairBakes.isEmpty()) return
+        val payloads = pairBakes.map { BakeSyncFormatter.buildBakeRecord(it, current.lang, nowMs) }
+        val idsSet = bakeIds.toSet()
+        dataStore.updateState { s ->
+            s.copy(
+                bakes = s.safeBakes.map { b ->
+                    if (b.id in idsSet) b.copy(syncStatus = BakeSyncStatus.SYNCING, lastSyncError = null) else b
+                }
+            )
+        }
+        when (val res = syncRepository.syncBakes(current.serverBaseUrl, payloads, authToken = current.authToken)) {
+            is BakeSyncResult.Success -> {
+                val remoteByUuid = res.data.bakes.associateBy { it.bakeUuid }
+                dataStore.updateState { s ->
+                    s.copy(
+                        bakes = s.safeBakes.map { b ->
+                            if (b.id !in idsSet) return@map b
+                            val remote = remoteByUuid[b.serverUuid]
+                            b.copy(
+                                syncStatus = BakeSyncStatus.SYNCED,
+                                lastSyncError = null,
+                                version = remote?.version ?: b.version
+                            )
+                        }
+                    )
+                }
+            }
+            is BakeSyncResult.Failure -> {
+                dataStore.updateState { s ->
+                    s.copy(
+                        bakes = s.safeBakes.map { b ->
+                            if (b.id in idsSet) {
+                                b.copy(syncStatus = BakeSyncStatus.FAILED, lastSyncError = res.message)
+                            } else {
+                                b
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -1531,6 +1797,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleStepChecked(stepId: Int) {
+        val now = System.currentTimeMillis()
         viewModelScope.launch {
             val activeBake = state.value.activeBake
             val isCurrentlyChecked = stepId in activeBake.checkedIds
@@ -1552,9 +1819,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val updatedBake = updated.findBake(activeBake.id) ?: return@launch
             if (updatedBake.status == TimerStatus.RUNNING) {
-                alarmScheduler.scheduleAlarmsForBake(updatedBake)
+                alarmScheduler.scheduleAlarmsForBake(updatedBake, now)
+                if (!isCurrentlyChecked &&
+                    updatedBake.bakeStage == BakeStage.BULK_FERMENTATION &&
+                    stepId in 1..BULK_FOLD_COUNT
+                ) {
+                    launch { refreshBulkTemperatureIfNeeded(updatedBake.id, now, force = true) }
+                }
             }
-            syncOngoingBakeNotification(updated)
+            syncOngoingBakeNotification(updated, now)
+            syncIfSharedWithFamily(updated, updatedBake)
         }
     }
 
@@ -1567,6 +1841,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         } ?: return
         val alertId = alertingBake.activeAlertId ?: return
         val tr = Strings.forLang(current.lang)
+        val now = System.currentTimeMillis()
 
         AlarmPlaybackService.stop(app)
         if (alertId == BakeAlarmTarget.TARGET_ID_OVEN_UPSIDE_DOWN ||
@@ -1583,7 +1858,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             }
-            syncOngoingBakeNotification(updated)
+            val updatedBake = updated.findBake(alertingBake.id)
+            if (updatedBake != null &&
+                updatedBake.bakeStage == BakeStage.BULK_FERMENTATION &&
+                updatedBake.status == TimerStatus.RUNNING &&
+                alertId in 1..BULK_FOLD_COUNT
+            ) {
+                launch { refreshBulkTemperatureIfNeeded(updatedBake.id, now, force = true) }
+            }
+            syncOngoingBakeNotification(updated, now)
+            syncIfSharedWithFamily(updated, updatedBake)
             emitToast(tr.toastStepAck)
         }
     }
@@ -1598,11 +1882,12 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val tr = Strings.forLang(current.lang)
         AlarmPlaybackService.stop(app)
         viewModelScope.launch {
-            dataStore.updateState { s ->
+            val updated = dataStore.updateState { s ->
                 s.updateBake(alertingBake.id) { b ->
                     b.copy(activeAlertId = null)
                 }
             }
+            syncIfSharedWithFamily(updated, updated.findBake(alertingBake.id))
             emitToast(tr.toastSilenced)
         }
     }
@@ -1651,16 +1936,18 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val activeBake = current.activeBake
         val oldPhotoPath = activeBake.localPhotoPath
         val tr = Strings.forLang(current.lang)
+        val now = System.currentTimeMillis()
         alarmScheduler.cancelBakeAlarms(activeBake.slot)
+        lastAutoTempRefreshMs.remove(activeBake.id)
         if (activeBake.activeAlertId != null) {
             AlarmPlaybackService.stop(app)
         }
         viewModelScope.launch {
-            val updated = dataStore.updateState { s -> s.afterReset() }
+            val updated = dataStore.updateState { s -> s.afterReset(now) }
             if (!oldPhotoPath.isNullOrBlank()) {
                 launch(Dispatchers.IO) { PhotoStorageHelper.deletePhotoFile(oldPhotoPath) }
             }
-            syncOngoingBakeNotification(updated)
+            syncOngoingBakeNotification(updated, now)
             emitToast(tr.toastReset)
         }
     }
@@ -1723,10 +2010,12 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun loadStats(limit: Int = 12) {
-        val baseUrl = state.value.serverBaseUrl
+        val current = state.value
+        val baseUrl = current.serverBaseUrl
+        val authToken = current.authToken
         viewModelScope.launch {
             _statsState.value = StatsUiState.Loading
-            when (val res = syncRepository.fetchStats(baseUrl, limit)) {
+            when (val res = syncRepository.fetchStats(baseUrl, limit, authToken = authToken)) {
                 is BakeSyncResult.Success -> {
                     _statsState.value = StatsUiState.Loaded(res.data)
                 }
@@ -1740,8 +2029,14 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    suspend fun fetchBakePhotoBytes(pathOrUrl: String): BakeSyncResult<ByteArray> =
-        syncRepository.fetchBakePhotoBytes(state.value.serverBaseUrl, pathOrUrl)
+    suspend fun fetchBakePhotoBytes(pathOrUrl: String): BakeSyncResult<ByteArray> {
+        val current = state.value
+        return syncRepository.fetchBakePhotoBytes(
+            baseUrl = current.serverBaseUrl,
+            pathOrUrl = pathOrUrl,
+            authToken = current.authToken
+        )
+    }
 
     fun syncActiveBake() {
         val activeId = state.value.activeBake.id
@@ -1756,7 +2051,7 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         val url = BakeSyncFormatter.normalizeBaseUrl(overrideUrl ?: current.serverBaseUrl)
         val now = System.currentTimeMillis()
         viewModelScope.launch {
-            when (val res = syncRepository.listBakes(url)) {
+            when (val res = syncRepository.listBakes(url, authToken = current.authToken)) {
                 is BakeSyncResult.Success -> {
                     var restoredCount = 0
                     val updated = dataStore.updateState { s ->
@@ -1808,8 +2103,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             val payloads = bakes.map { BakeSyncFormatter.buildBakeRecord(it, ensuredState.lang, nowMs) }
-            when (val res = syncRepository.syncBakes(ensuredState.serverBaseUrl, payloads)) {
+            when (val res = syncRepository.syncBakes(ensuredState.serverBaseUrl, payloads, authToken = ensuredState.authToken)) {
                 is BakeSyncResult.Success -> {
+                    val remoteByUuid = res.data.bakes.associateBy { it.bakeUuid }
                     val outcomesById = LinkedHashMap<String, PhotoSyncOutcome>()
                     for (b in bakes) {
                         outcomesById[b.id] = BakeSessionTransitions.syncBakePhotoIfNeeded(
@@ -1817,17 +2113,20 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                             baseUrl = ensuredState.serverBaseUrl,
                             syncRepository = syncRepository,
                             readPhotoBytes = PhotoStorageHelper::readPhotoBytes,
-                            missingFileError = tr.extras.photoUploadFailed
+                            missingFileError = tr.extras.photoUploadFailed,
+                            authToken = ensuredState.authToken
                         )
                     }
                     dataStore.updateState { s ->
                         s.copy(
                             bakes = s.safeBakes.map { b ->
                                 val outcome = outcomesById[b.id] ?: return@map b
+                                val remote = remoteByUuid[b.serverUuid]
                                 b.copy(
                                     photoSynced = outcome.photoSynced,
                                     syncStatus = outcome.syncStatus,
-                                    lastSyncError = outcome.lastSyncError
+                                    lastSyncError = outcome.lastSyncError,
+                                    version = remote?.version ?: b.version
                                 )
                             }
                         )
@@ -1856,6 +2155,371 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                     emitToast(tr.toastSyncFailed(res.message))
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Optional Google Auth, Leaderboard & Family Sharing (R4)
+    // ---------------------------------------------------------------------
+
+    fun toggleActiveBakeShareWithFamily(shared: Boolean) {
+        val activeId = state.value.activeBake.id
+        viewModelScope.launch {
+            persistSessionChange(activeId) { b ->
+                b.copy(shareWithFamily = shared)
+            }
+            if (state.value.isSignedIn && state.value.familyState != null) {
+                syncBakeInternal(activeId, showToast = false)
+            }
+        }
+    }
+
+    fun signInWithGoogleIdToken(
+        idToken: String,
+        displayName: String? = null,
+        leaderboardOptIn: Boolean? = null
+    ) {
+        val current = state.value
+        val tr = Strings.forLang(current.lang)
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                when (
+                    val res = syncRepository.signInWithGoogle(
+                        baseUrl = current.serverBaseUrl,
+                        idToken = idToken,
+                        displayName = displayName,
+                        leaderboardOptIn = leaderboardOptIn
+                    )
+                ) {
+                    is BakeSyncResult.Success -> {
+                        val session = res.data
+                        val familyRes = syncRepository.fetchCurrentFamily(current.serverBaseUrl, session.token)
+                        val resolvedFamily = (familyRes as? BakeSyncResult.Success)?.data
+                        dataStore.updateState { s ->
+                            s.copy(
+                                authToken = session.token,
+                                authUser = session.user,
+                                familyState = resolvedFamily
+                            )
+                        }
+                        emitToast(tr.v4.toastSignedIn(session.user.displayName.ifBlank { session.user.email }))
+                        loadLeaderboard(_leaderboardPeriod.value)
+                        if (resolvedFamily != null) {
+                            refreshFamilyBakes(silent = true)
+                        }
+                    }
+                    is BakeSyncResult.Failure -> {
+                        emitToast(tr.v4.toastAuthFailed(res.message))
+                    }
+                }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun signInDevMock(displayName: String, email: String = "") {
+        val cleanName = displayName.trim().ifEmpty { "Crumb Baker" }
+        val cleanEmail = email.trim().ifEmpty {
+            val slug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), ".").trim('.').ifEmpty { "baker" }
+            "$slug@local.crumb"
+        }
+        val sub = cleanEmail.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        val token = "mock:$sub|$cleanName|$cleanEmail"
+        signInWithGoogleIdToken(idToken = token, displayName = cleanName)
+    }
+
+    fun signOut() {
+        val current = state.value
+        val tr = Strings.forLang(current.lang)
+        val token = current.authToken
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                if (!token.isNullOrBlank()) {
+                    syncRepository.logout(current.serverBaseUrl, token)
+                }
+                dataStore.updateState { s ->
+                    s.copy(
+                        authToken = null,
+                        authUser = null,
+                        familyState = null
+                    )
+                }
+                _familyBakesState.value = FamilyBakesUiState.Idle
+                emitToast(tr.v4.toastSignedOut)
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun updateProfile(displayName: String?, leaderboardOptIn: Boolean?) {
+        val current = state.value
+        val token = current.authToken ?: return
+        val tr = Strings.forLang(current.lang)
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                when (
+                    val res = syncRepository.updateMe(
+                        baseUrl = current.serverBaseUrl,
+                        authToken = token,
+                        displayName = displayName,
+                        leaderboardOptIn = leaderboardOptIn
+                    )
+                ) {
+                    is BakeSyncResult.Success -> {
+                        dataStore.updateState { s -> s.copy(authUser = res.data) }
+                        loadLeaderboard(_leaderboardPeriod.value)
+                    }
+                    is BakeSyncResult.Failure -> {
+                        emitToast(tr.v4.toastAuthFailed(res.message))
+                    }
+                }
+            } finally {
+                _authBusy.value = false
+            }
+        }
+    }
+
+    fun loadLeaderboard(period: String = _leaderboardPeriod.value) {
+        val safePeriod = when (period.lowercase()) {
+            "7d", "30d", "all" -> period.lowercase()
+            else -> "all"
+        }
+        _leaderboardPeriod.value = safePeriod
+        val current = state.value
+        viewModelScope.launch {
+            _leaderboardState.value = LeaderboardUiState.Loading
+            when (
+                val res = syncRepository.fetchLeaderboard(
+                    baseUrl = current.serverBaseUrl,
+                    period = safePeriod,
+                    authToken = current.authToken
+                )
+            ) {
+                is BakeSyncResult.Success -> {
+                    _leaderboardState.value = LeaderboardUiState.Loaded(res.data)
+                }
+                is BakeSyncResult.Failure -> {
+                    _leaderboardState.value = LeaderboardUiState.Error(res.message)
+                }
+            }
+        }
+    }
+
+    fun loadUserStats(userUuid: String) {
+        val current = state.value
+        viewModelScope.launch {
+            _inspectedUserStatsState.value = InspectedUserStatsUiState.Loading
+            when (
+                val res = syncRepository.fetchUserStats(
+                    baseUrl = current.serverBaseUrl,
+                    userUuid = userUuid,
+                    authToken = current.authToken
+                )
+            ) {
+                is BakeSyncResult.Success -> {
+                    _inspectedUserStatsState.value = InspectedUserStatsUiState.Loaded(res.data)
+                }
+                is BakeSyncResult.Failure -> {
+                    _inspectedUserStatsState.value = InspectedUserStatsUiState.Error(
+                        message = res.message,
+                        isPrivate = res.httpStatus == 403
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearInspectedUserStats() {
+        _inspectedUserStatsState.value = InspectedUserStatsUiState.Idle
+    }
+
+    fun createFamily(name: String) {
+        val current = state.value
+        val token = current.authToken ?: return
+        val tr = Strings.forLang(current.lang)
+        val cleanName = name.trim().ifEmpty { "Kitchen" }
+        viewModelScope.launch {
+            _familyActionBusy.value = true
+            try {
+                when (val res = syncRepository.createFamily(current.serverBaseUrl, token, cleanName)) {
+                    is BakeSyncResult.Success -> {
+                        val fam = res.data
+                        dataStore.updateState { s ->
+                            s.copy(
+                                familyState = fam,
+                                authUser = s.authUser?.copy(familyId = fam.id, familyName = fam.name)
+                            )
+                        }
+                        emitToast(tr.v4.toastFamilyCreated(fam.name))
+                        refreshFamilyBakes(silent = true)
+                    }
+                    is BakeSyncResult.Failure -> {
+                        emitToast(tr.v4.toastFamilyError(res.message))
+                    }
+                }
+            } finally {
+                _familyActionBusy.value = false
+            }
+        }
+    }
+
+    fun joinFamily(inviteCode: String) {
+        val current = state.value
+        val token = current.authToken ?: return
+        val tr = Strings.forLang(current.lang)
+        val cleanCode = inviteCode.trim().uppercase()
+        if (cleanCode.isEmpty()) return
+        viewModelScope.launch {
+            _familyActionBusy.value = true
+            try {
+                when (val res = syncRepository.joinFamily(current.serverBaseUrl, token, cleanCode)) {
+                    is BakeSyncResult.Success -> {
+                        val fam = res.data
+                        dataStore.updateState { s ->
+                            s.copy(
+                                familyState = fam,
+                                authUser = s.authUser?.copy(familyId = fam.id, familyName = fam.name)
+                            )
+                        }
+                        emitToast(tr.v4.toastFamilyJoined(fam.name))
+                        refreshFamilyBakes(silent = true)
+                    }
+                    is BakeSyncResult.Failure -> {
+                        emitToast(tr.v4.toastFamilyError(res.message))
+                    }
+                }
+            } finally {
+                _familyActionBusy.value = false
+            }
+        }
+    }
+
+    fun leaveFamily() {
+        val current = state.value
+        val token = current.authToken ?: return
+        val tr = Strings.forLang(current.lang)
+        viewModelScope.launch {
+            _familyActionBusy.value = true
+            try {
+                when (val res = syncRepository.leaveFamily(current.serverBaseUrl, token)) {
+                    is BakeSyncResult.Success -> {
+                        dataStore.updateState { s ->
+                            s.copy(
+                                familyState = null,
+                                authUser = s.authUser?.copy(familyId = null, familyName = null)
+                            )
+                        }
+                        _familyBakesState.value = FamilyBakesUiState.Idle
+                        emitToast(tr.v4.toastFamilyLeft)
+                    }
+                    is BakeSyncResult.Failure -> {
+                        emitToast(tr.v4.toastFamilyError(res.message))
+                    }
+                }
+            } finally {
+                _familyActionBusy.value = false
+            }
+        }
+    }
+
+    fun refreshFamilyBakes(silent: Boolean = false) {
+        val current = state.value
+        val token = current.authToken ?: return
+        if (current.familyState == null) return
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            if (!silent && _familyBakesState.value !is FamilyBakesUiState.Loaded) {
+                _familyBakesState.value = FamilyBakesUiState.Loading
+            }
+            when (val res = syncRepository.fetchFamilyBakes(current.serverBaseUrl, token)) {
+                is BakeSyncResult.Success -> {
+                    _familyBakesState.value = FamilyBakesUiState.Loaded(res.data)
+                    mergeRemoteRecordsIntoLocal(res.data.bakes, force = false, nowMs = now)
+                }
+                is BakeSyncResult.Failure -> {
+                    if (!silent || _familyBakesState.value !is FamilyBakesUiState.Loaded) {
+                        _familyBakesState.value = FamilyBakesUiState.Error(res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun performFamilyAction(
+        bakeUuid: String,
+        request: FamilyBakeActionRequest
+    ) {
+        val current = state.value
+        val token = current.authToken ?: return
+        val tr = Strings.forLang(current.lang)
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            _familyActionBusy.value = true
+            try {
+                when (
+                    val res = syncRepository.performFamilyBakeAction(
+                        baseUrl = current.serverBaseUrl,
+                        authToken = token,
+                        bakeUuid = bakeUuid,
+                        request = request
+                    )
+                ) {
+                    is BakeSyncResult.Success -> {
+                        val updatedRecords = buildList {
+                            add(res.data.bake)
+                            res.data.parentBake?.let { add(it) }
+                        }
+                        mergeRemoteRecordsIntoLocal(updatedRecords, force = true, nowMs = now)
+                        refreshFamilyBakes(silent = true)
+                    }
+                    is BakeSyncResult.Failure -> {
+                        val conflictBake = res.conflictBake
+                        if (res.httpStatus == 409 && conflictBake != null) {
+                            mergeRemoteRecordsIntoLocal(listOf(conflictBake), force = true, nowMs = now)
+                            refreshFamilyBakes(silent = true)
+                            emitToast(tr.v4.familyConflictResolved)
+                        } else {
+                            emitToast(tr.v4.toastFamilyError(res.message))
+                        }
+                    }
+                }
+            } finally {
+                _familyActionBusy.value = false
+            }
+        }
+    }
+
+    private suspend fun mergeRemoteRecordsIntoLocal(
+        records: List<PersistedBakeRecord>,
+        force: Boolean,
+        nowMs: Long
+    ) {
+        if (records.isEmpty()) return
+        val byUuid = records.associateBy { it.bakeUuid }
+        val changedBakes = mutableListOf<BakeSession>()
+        val updatedState = dataStore.updateState { s ->
+            var anyChanged = false
+            val updatedBakes = s.safeBakes.map { local ->
+                val remote = byUuid[local.serverUuid] ?: return@map local
+                val merged = BakeSessionTransitions.mergeRemoteBakeSession(local, remote, force = force)
+                if (merged != local) {
+                    anyChanged = true
+                    changedBakes += merged
+                }
+                merged
+            }
+            if (anyChanged) s.copy(bakes = updatedBakes) else s
+        }
+        if (changedBakes.isNotEmpty()) {
+            for (b in changedBakes) {
+                alarmScheduler.scheduleAlarmsForBake(b, nowMs)
+            }
+            syncOngoingBakeNotification(updatedState, nowMs)
         }
     }
 
@@ -1903,14 +2567,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
             nowMs = nowMs,
             syncRepository = syncRepository,
             readPhotoBytes = PhotoStorageHelper::readPhotoBytes,
-            missingFileError = tr.extras.photoUploadFailed
+            missingFileError = tr.extras.photoUploadFailed,
+            authToken = ensuredState.authToken
         )
 
         persistSessionChange(bakeId) { b ->
             b.copy(
                 photoSynced = outcome.photoSynced,
                 syncStatus = outcome.syncStatus,
-                lastSyncError = outcome.lastSyncError
+                lastSyncError = outcome.lastSyncError,
+                version = outcome.syncedVersion ?: b.version
             )
         }
 
@@ -1919,6 +2585,14 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
                 emitToast(tr.toastSyncSuccess(1))
             } else {
                 emitToast(tr.toastSyncFailed(outcome.lastSyncError ?: tr.extras.photoUploadFailed))
+            }
+        }
+    }
+
+    private fun syncIfSharedWithFamily(state: SourdoughState, bake: BakeSession?) {
+        if (state.isSignedIn && state.familyState != null && bake != null && bake.shareWithFamily) {
+            viewModelScope.launch {
+                syncBakeInternal(bake.id, showToast = false)
             }
         }
     }
@@ -1940,5 +2614,9 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun emitToast(message: String) {
         _toastMessages.tryEmit(message)
+    }
+
+    private companion object {
+        const val BULK_AUTO_TEMP_REFRESH_INTERVAL_MS = 15 * 60_000L
     }
 }

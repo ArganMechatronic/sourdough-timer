@@ -2,6 +2,16 @@ package com.sourdough.timer.data
 
 import java.util.UUID
 
+data class TempSample(
+    val elapsedMs: Long,
+    val tempC: Double
+)
+
+data class HourlyTempForecast(
+    val epochMs: Long,
+    val kitchenTempC: Double
+)
+
 data class BakeSession(
     val id: String = DEFAULT_BAKE_ID,
     val slot: Int = 0,
@@ -35,7 +45,14 @@ data class BakeSession(
     val ambientTempC: Double = ScalingCalculator.DEFAULT_AMBIENT_TEMP_C,
     val ovenClosedDeltaMin: Int = 0,
     val ovenOpenDeltaMin: Int = 0,
-    val ovenUpsideDownDeltaMin: Int = 0
+    val ovenUpsideDownDeltaMin: Int = 0,
+    val parentBakeUuid: String? = null,
+    val batchUuid: String = "",
+    val version: Int = 1,
+    val shareWithFamily: Boolean = true,
+    val lastUpdatedByName: String = "",
+    val tempSamples: List<TempSample> = emptyList(),
+    val forecastPoints: List<HourlyTempForecast> = emptyList()
 ) {
     val scale: Int get() = if (loafCount >= 2) 2 else 1
 
@@ -67,7 +84,9 @@ data class BakeSession(
         return FERMENTATION_STEPS.firstOrNull { elapsed < it.offsetMs }
     }
 
-    fun afterReset(): BakeSession = copy(
+    fun afterReset(nowMs: Long = System.currentTimeMillis()): BakeSession = copy(
+        name = "",
+        createdAtMs = nowMs,
         bakeStage = BakeStage.PREPARATION,
         ovenPhase = OvenPhase.CLOSED,
         fridgeStartTimestamp = null,
@@ -92,24 +111,86 @@ data class BakeSession(
         coolingActualMinutes = 0,
         ovenClosedDeltaMin = 0,
         ovenOpenDeltaMin = 0,
-        ovenUpsideDownDeltaMin = 0
+        ovenUpsideDownDeltaMin = 0,
+        parentBakeUuid = null,
+        batchUuid = "",
+        version = 1,
+        lastUpdatedByName = "",
+        tempSamples = emptyList(),
+        forecastPoints = emptyList()
     )
 
-    fun currentTimings(): ScaledTimings = ScalingCalculator.timings(
-        flourGrams = flourGrams,
-        loafCount = loafCount,
-        ambientTempC = ambientTempC,
-        flourMix = flourMix,
-        ovenClosedDeltaMin = ovenClosedDeltaMin,
-        ovenOpenDeltaMin = ovenOpenDeltaMin,
-        ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
-    )
+    fun dynamicBulkProjection(nowMs: Long): DynamicBulkProjection {
+        val stageElapsed = if (bakeStage == BakeStage.BULK_FERMENTATION) {
+            when (status) {
+                TimerStatus.IDLE -> 0L
+                TimerStatus.PAUSED -> pausedElapsedMs.coerceAtLeast(0L)
+                TimerStatus.FINISHED -> {
+                    if (pausedElapsedMs > 0L) pausedElapsedMs else Long.MAX_VALUE / 2
+                }
+                TimerStatus.RUNNING -> {
+                    val start = startTimestamp ?: 0L
+                    if (start > 0L) (nowMs - start).coerceAtLeast(0L) else 0L
+                }
+            }
+        } else {
+            0L
+        }
+        return ScalingCalculator.projectDynamicBulk(
+            flourGrams = flourGrams,
+            loafCount = loafCount,
+            currentTempC = ambientTempC,
+            flourMix = flourMix,
+            tempSamples = tempSamples,
+            forecastPoints = forecastPoints,
+            elapsedMs = stageElapsed,
+            nowMs = nowMs,
+            checkedIds = checkedIds,
+            triggeredIds = triggeredIds
+        )
+    }
+
+    fun currentTimings(nowMs: Long): ScaledTimings {
+        if (tempSamples.isEmpty() && forecastPoints.isEmpty()) {
+            return ScalingCalculator.timings(
+                flourGrams = flourGrams,
+                loafCount = loafCount,
+                ambientTempC = ambientTempC,
+                flourMix = flourMix,
+                ovenClosedDeltaMin = ovenClosedDeltaMin,
+                ovenOpenDeltaMin = ovenOpenDeltaMin,
+                ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
+            )
+        }
+        val projection = dynamicBulkProjection(nowMs)
+        return ScalingCalculator.timings(
+            flourGrams = flourGrams,
+            loafCount = loafCount,
+            ambientTempC = projection.effectiveTempC,
+            flourMix = flourMix,
+            ovenClosedDeltaMin = ovenClosedDeltaMin,
+            ovenOpenDeltaMin = ovenOpenDeltaMin,
+            ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
+        ).copy(bulkMinutes = projection.totalBulkMinutes)
+    }
+
+    fun currentTimings(): ScaledTimings = currentTimings(System.currentTimeMillis())
 
     fun currentIngredients(): ScaledIngredients =
         ScalingCalculator.ingredients(flourGrams, loafCount, flourMix)
 
-    fun scaledBulkSteps(): List<FermentationStep> =
-        ScalingCalculator.scaledBulkSteps(flourGrams, loafCount, ambientTempC, flourMix)
+    fun scaledBulkSteps(nowMs: Long): List<FermentationStep> {
+        if (tempSamples.isEmpty() && forecastPoints.isEmpty()) {
+            return ScalingCalculator.scaledBulkSteps(flourGrams, loafCount, ambientTempC, flourMix)
+        }
+        return dynamicBulkProjection(nowMs).steps
+    }
+
+    fun scaledBulkSteps(): List<FermentationStep> = scaledBulkSteps(System.currentTimeMillis())
+
+    fun scaledBulkDurationMs(nowMs: Long): Long = currentTimings(nowMs).bulkDurationMs
+
+    fun currentStageDurationMs(nowMs: Long): Long = activeStageDurationMs(this, nowMs)
 
     fun currentStageDurationMs(): Long = activeStageDurationMs(this)
 
@@ -125,7 +206,7 @@ data class BakeSession(
         BakeStage.FIRST_SHAPING,
         BakeStage.BAKING,
         BakeStage.COMPLETED -> {
-            val durationMs = currentStageDurationMs()
+            val durationMs = currentStageDurationMs(nowMs)
             when (status) {
                 TimerStatus.IDLE -> 0L
                 TimerStatus.PAUSED -> pausedElapsedMs.coerceIn(0L, durationMs)
@@ -141,14 +222,14 @@ data class BakeSession(
     fun nextPendingScaledStep(nowMs: Long): FermentationStep? {
         if (bakeStage != BakeStage.BULK_FERMENTATION) return null
         val elapsed = currentStageElapsedMs(nowMs)
-        return scaledBulkSteps().firstOrNull { elapsed < it.offsetMs }
+        return scaledBulkSteps(nowMs).firstOrNull { elapsed < it.offsetMs }
     }
 
     fun totalBakePrepMs(nowMs: Long): Long = when (bakeStage) {
         BakeStage.COMPLETED -> accumulatedPrepMs
         BakeStage.COLD_PROOF -> accumulatedPrepMs + fridgeElapsedMs(nowMs)
         BakeStage.PREPARATION, BakeStage.BULK_FERMENTATION, BakeStage.FIRST_SHAPING, BakeStage.BAKING ->
-            accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs())
+            accumulatedPrepMs + currentStageElapsedMs(nowMs).coerceAtMost(currentStageDurationMs(nowMs))
     }
 
     fun isScalingLocked(): Boolean =
@@ -170,7 +251,7 @@ data class BakeSession(
     fun currentOvenPhase(nowMs: Long): OvenPhase {
         if (bakeStage != BakeStage.BAKING) return ovenPhase
         if (status == TimerStatus.IDLE) return OvenPhase.CLOSED
-        val timings = currentTimings()
+        val timings = currentTimings(nowMs)
         val elapsed = currentStageElapsedMs(nowMs).coerceIn(0L, timings.totalBakingDurationMs)
         return timings.ovenPhaseAtElapsedMs(elapsed)
     }
@@ -178,12 +259,12 @@ data class BakeSession(
     fun ovenOvertimeMs(nowMs: Long): Long {
         if (bakeStage != BakeStage.BAKING || status != TimerStatus.FINISHED) return 0L
         val start = startTimestamp ?: return 0L
-        val endMs = start + currentTimings().totalBakingDurationMs
+        val endMs = start + currentTimings(nowMs).totalBakingDurationMs
         return (nowMs - endMs).coerceAtLeast(0L)
     }
 
     fun currentOvenTarget(nowMs: Long = System.currentTimeMillis()): BakeAlarmTarget.OvenPhaseTarget {
-        val tm = currentTimings()
+        val tm = currentTimings(nowMs)
         val phase = currentOvenPhase(nowMs)
         return BakeAlarmTarget.OvenPhaseTarget(
             phase = phase,
@@ -366,7 +447,14 @@ object BakeExtrasCodec {
         val ambientTempC: Double,
         val ovenClosedDeltaMin: Int,
         val ovenOpenDeltaMin: Int,
-        val ovenUpsideDownDeltaMin: Int
+        val ovenUpsideDownDeltaMin: Int,
+        val parentBakeUuid: String?,
+        val batchUuid: String,
+        val version: Int,
+        val shareWithFamily: Boolean,
+        val lastUpdatedByName: String,
+        val tempSamples: List<TempSample>,
+        val forecastPoints: List<HourlyTempForecast>
     )
 
     fun encode(bakes: List<BakeSession>): String {
@@ -374,6 +462,12 @@ object BakeExtrasCodec {
             val mix = b.flourMix.normalized()
             val seedsEncoded = mix.seeds.joinToString(LIST_SEP) { seed ->
                 "${escape(seed.sku)}$PAIR_SEP${seed.bakerPct}"
+            }
+            val samplesEncoded = b.tempSamples.joinToString(LIST_SEP) { s ->
+                "${s.elapsedMs.coerceAtLeast(0L)}$PAIR_SEP${ScalingCalculator.clampAmbientTempC(s.tempC)}"
+            }
+            val forecastEncoded = b.forecastPoints.joinToString(LIST_SEP) { fp ->
+                "${fp.epochMs.coerceAtLeast(0L)}$PAIR_SEP${ScalingCalculator.clampAmbientTempC(fp.kitchenTempC)}"
             }
             listOf(
                 escape(b.id),
@@ -396,7 +490,14 @@ object BakeExtrasCodec {
                 ScalingCalculator.clampAmbientTempC(b.ambientTempC).toString(),
                 b.ovenClosedDeltaMin.toString(),
                 b.ovenOpenDeltaMin.toString(),
-                b.ovenUpsideDownDeltaMin.toString()
+                b.ovenUpsideDownDeltaMin.toString(),
+                escape(b.parentBakeUuid.orEmpty()),
+                escape(b.batchUuid),
+                b.version.coerceAtLeast(1).toString(),
+                if (b.shareWithFamily) "1" else "0",
+                escape(b.lastUpdatedByName),
+                samplesEncoded,
+                forecastEncoded
             ).joinToString(FIELD_SEP)
         }
     }
@@ -420,7 +521,14 @@ object BakeExtrasCodec {
                 ambientTempC = extras.ambientTempC,
                 ovenClosedDeltaMin = extras.ovenClosedDeltaMin,
                 ovenOpenDeltaMin = extras.ovenOpenDeltaMin,
-                ovenUpsideDownDeltaMin = extras.ovenUpsideDownDeltaMin
+                ovenUpsideDownDeltaMin = extras.ovenUpsideDownDeltaMin,
+                parentBakeUuid = extras.parentBakeUuid,
+                batchUuid = extras.batchUuid,
+                version = extras.version,
+                shareWithFamily = extras.shareWithFamily,
+                lastUpdatedByName = extras.lastUpdatedByName,
+                tempSamples = extras.tempSamples,
+                forecastPoints = extras.forecastPoints
             )
         }
     }
@@ -481,6 +589,33 @@ object BakeExtrasCodec {
             val ovenClosedDelta = if (parts.size > 18) parts[18].toIntOrNull() ?: 0 else 0
             val ovenOpenDelta = if (parts.size > 19) parts[19].toIntOrNull() ?: 0 else 0
             val ovenUpsideDelta = if (parts.size > 20) parts[20].toIntOrNull() ?: 0 else 0
+            val parentBakeUuid = if (parts.size > 21) unescape(parts[21]).takeIf { it.isNotBlank() } else null
+            val batchUuid = if (parts.size > 22) unescape(parts[22]) else ""
+            val version = if (parts.size > 23) parts[23].toIntOrNull()?.coerceAtLeast(1) ?: 1 else 1
+            val shareWithFamily = if (parts.size > 24) parts[24] != "0" else true
+            val lastUpdatedByName = if (parts.size > 25) unescape(parts[25]) else ""
+            val tempSamples = if (parts.size > 26 && parts[26].isNotBlank()) {
+                parts[26].split(LIST_SEP).mapNotNull { entry ->
+                    val kv = entry.split(PAIR_SEP)
+                    if (kv.size != 2) return@mapNotNull null
+                    val elapsed = kv[0].toLongOrNull()?.coerceAtLeast(0L) ?: return@mapNotNull null
+                    val temp = kv[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    TempSample(elapsedMs = elapsed, tempC = ScalingCalculator.clampAmbientTempC(temp))
+                }
+            } else {
+                emptyList()
+            }
+            val forecastPoints = if (parts.size > 27 && parts[27].isNotBlank()) {
+                parts[27].split(LIST_SEP).mapNotNull { entry ->
+                    val kv = entry.split(PAIR_SEP)
+                    if (kv.size != 2) return@mapNotNull null
+                    val epoch = kv[0].toLongOrNull()?.coerceAtLeast(0L) ?: return@mapNotNull null
+                    val temp = kv[1].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                    HourlyTempForecast(epochMs = epoch, kitchenTempC = ScalingCalculator.clampAmbientTempC(temp))
+                }
+            } else {
+                emptyList()
+            }
 
             result[id] = DecodedExtras(
                 flourMix = mix,
@@ -495,7 +630,14 @@ object BakeExtrasCodec {
                 ambientTempC = ambientTempC,
                 ovenClosedDeltaMin = ovenClosedDelta,
                 ovenOpenDeltaMin = ovenOpenDelta,
-                ovenUpsideDownDeltaMin = ovenUpsideDelta
+                ovenUpsideDownDeltaMin = ovenUpsideDelta,
+                parentBakeUuid = parentBakeUuid,
+                batchUuid = batchUuid,
+                version = version,
+                shareWithFamily = shareWithFamily,
+                lastUpdatedByName = lastUpdatedByName,
+                tempSamples = tempSamples,
+                forecastPoints = forecastPoints
             )
         }
         return result

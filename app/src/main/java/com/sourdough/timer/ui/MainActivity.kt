@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +51,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.data.BakeSession
 import com.sourdough.timer.data.BakeStage
@@ -60,6 +66,7 @@ import com.sourdough.timer.data.resolveAlarmTarget
 import com.sourdough.timer.i18n.Strings
 import com.sourdough.timer.ui.components.ActiveAlertBanner
 import com.sourdough.timer.ui.components.AppHeader
+import com.sourdough.timer.ui.screens.SocialScreen
 import com.sourdough.timer.ui.screens.StatsScreen
 import com.sourdough.timer.ui.screens.TimerScreen
 import com.sourdough.timer.ui.theme.DarkSourdoughColors
@@ -67,6 +74,7 @@ import com.sourdough.timer.ui.theme.LightSourdoughColors
 import com.sourdough.timer.ui.theme.SourdoughTheme
 import com.sourdough.timer.ui.theme.SourdoughTimerTheme
 import com.sourdough.timer.ui.theme.isDarkTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -131,20 +139,70 @@ private fun SourdoughAppRoot(
 ) {
     val colors = SourdoughTheme.colors
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val canPostNotifications by viewModel.canPostNotifications.collectAsStateWithLifecycle()
     val serverHealthState by viewModel.serverHealthState.collectAsStateWithLifecycle()
     val statsState by viewModel.statsState.collectAsStateWithLifecycle()
     val isDetectingTemp by viewModel.isDetectingTemp.collectAsStateWithLifecycle()
+    val authBusy by viewModel.authBusy.collectAsStateWithLifecycle()
+    val leaderboardPeriod by viewModel.leaderboardPeriod.collectAsStateWithLifecycle()
+    val leaderboardState by viewModel.leaderboardState.collectAsStateWithLifecycle()
+    val inspectedUserStatsState by viewModel.inspectedUserStatsState.collectAsStateWithLifecycle()
+    val familyBakesState by viewModel.familyBakesState.collectAsStateWithLifecycle()
+    val familyActionBusy by viewModel.familyActionBusy.collectAsStateWithLifecycle()
 
     val strings = Strings.forLang(state.lang)
     val snackbarHostState = remember { SnackbarHostState() }
     var showResetDialog by remember { mutableStateOf(false) }
     var showStatsScreen by rememberSaveable { mutableStateOf(false) }
+    var showSocialScreen by rememberSaveable { mutableStateOf(false) }
     var bakeToRemove by remember { mutableStateOf<BakeSession?>(null) }
 
     BackHandler(enabled = showStatsScreen) {
         showStatsScreen = false
+    }
+
+    BackHandler(enabled = showSocialScreen && !showStatsScreen) {
+        showSocialScreen = false
+    }
+
+    LaunchedEffect(showSocialScreen, state.isSignedIn, state.familyState?.id) {
+        viewModel.setFamilyPollingVisible(showSocialScreen)
+    }
+
+    fun launchGoogleSignIn() {
+        val webClientId = viewModel.googleWebClientId
+        if (webClientId.isBlank()) return
+        coroutineScope.launch {
+            try {
+                val credentialManager = CredentialManager.create(context)
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(webClientId)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+                val result = credentialManager.getCredential(context, request)
+                val cred = result.credential
+                if (cred is CustomCredential &&
+                    cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                ) {
+                    val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                    viewModel.signInWithGoogleIdToken(
+                        idToken = googleCred.idToken,
+                        displayName = googleCred.displayName
+                    )
+                }
+            } catch (exc: Exception) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = strings.v4.toastAuthFailed(exc.message ?: "Google Sign-In cancelled"),
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -241,6 +299,35 @@ private fun SourdoughAppRoot(
                         onRefresh = { viewModel.loadStats() },
                         onFetchPhotoBytes = viewModel::fetchBakePhotoBytes
                     )
+                } else if (showSocialScreen) {
+                    SocialScreen(
+                        state = state,
+                        nowMs = nowMs,
+                        strings = strings,
+                        googleWebClientId = viewModel.googleWebClientId,
+                        authBusy = authBusy,
+                        leaderboardPeriod = leaderboardPeriod,
+                        leaderboardState = leaderboardState,
+                        inspectedUserStatsState = inspectedUserStatsState,
+                        familyBakesState = familyBakesState,
+                        familyActionBusy = familyActionBusy,
+                        onBack = { showSocialScreen = false },
+                        onRefreshAll = {
+                            viewModel.loadLeaderboard(leaderboardPeriod)
+                            viewModel.refreshFamilyBakes(silent = false)
+                        },
+                        onLaunchGoogleSignIn = ::launchGoogleSignIn,
+                        onSignInDevMock = viewModel::signInDevMock,
+                        onUpdateProfile = viewModel::updateProfile,
+                        onSignOut = viewModel::signOut,
+                        onSelectLeaderboardPeriod = viewModel::loadLeaderboard,
+                        onOpenUserStats = viewModel::loadUserStats,
+                        onDismissUserStats = viewModel::clearInspectedUserStats,
+                        onCreateFamily = viewModel::createFamily,
+                        onJoinFamily = viewModel::joinFamily,
+                        onLeaveFamily = viewModel::leaveFamily,
+                        onPerformFamilyAction = viewModel::performFamilyAction
+                    )
                 } else {
                     AppHeader(
                         strings = strings,
@@ -287,17 +374,30 @@ private fun SourdoughAppRoot(
                         onOpenStats = {
                             showStatsScreen = true
                             viewModel.loadStats()
+                        },
+                        onOpenSocial = {
+                            showSocialScreen = true
+                            viewModel.loadLeaderboard(leaderboardPeriod)
+                            viewModel.refreshFamilyBakes(silent = false)
+                        },
+                        accountSummary = state.authUser?.let { user ->
+                            val label = user.displayName.ifBlank { user.email }
+                            if (state.familyState != null) {
+                                "$label • ${state.familyState.name}"
+                            } else {
+                                label
+                            }
                         }
                     )
 
                     // Show alert banner for whichever bake is currently ringing (preferring active bake)
                     val alertingBake = state.activeBake.takeIf { it.activeAlertId != null }
                         ?: state.firstAlertingBake()
-                    val activeTarget = alertingBake?.activeAlertId?.let { resolveAlarmTarget(it, alertingBake) }
+                    val activeTarget = alertingBake?.activeAlertId?.let { resolveAlarmTarget(it, alertingBake, nowMs) }
                     ActiveAlertBanner(
                         activeTarget = activeTarget,
                         baseStartTs = alertingBake?.effectiveStartTimestamp(nowMs) ?: nowMs,
-                        timings = alertingBake?.currentTimings() ?: state.currentTimings(),
+                        timings = alertingBake?.currentTimings(nowMs) ?: state.currentTimings(nowMs),
                         lang = state.lang,
                         strings = strings,
                         bakeName = if (alertingBake != null && state.safeBakes.size > 1) {
@@ -370,7 +470,11 @@ private fun SourdoughAppRoot(
                         onPrepareCameraCapture = viewModel::prepareCameraCaptureForActiveBake,
                         onAttachPhotoFromUri = viewModel::attachLoafPhotoFromUri,
                         onClearPhoto = viewModel::clearLoafPhoto,
-                        onSyncActiveBake = viewModel::syncActiveBake
+                        onSyncActiveBake = viewModel::syncActiveBake,
+                        familyBakesState = familyBakesState,
+                        familyActionBusy = familyActionBusy,
+                        onPerformFamilyAction = viewModel::performFamilyAction,
+                        onToggleShareWithFamily = viewModel::toggleActiveBakeShareWithFamily
                     )
                 }
             }
