@@ -68,7 +68,7 @@ final class GoogleAuthService: NSObject, ASWebAuthenticationPresentationContextP
         ]
 
         let callbackUrl = try await runWebAuth(url: components.url!, callbackScheme: scheme)
-        guard let queryItems = URLComponents(url: callbackUrl, resolvingAgainstBaseAddress: false)?.queryItems,
+        guard let queryItems = URLComponents(url: callbackUrl, resolvingAgainstBaseURL: false)?.queryItems,
               let code = queryItems.first(where: { $0.name == "code" })?.value,
               !code.isEmpty else {
             throw GoogleAuthError.missingCode

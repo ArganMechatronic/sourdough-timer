@@ -14,8 +14,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  crumb-core-spm:
-    name: CrumbCore Swift Package Tests
+  ios-build-and-test:
+    name: CrumbCore SPM Tests + XcodeGen iOS Simulator Build & Test
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -24,13 +24,6 @@ jobs:
       - name: Run CrumbCore unit tests
         working-directory: ios/Packages/CrumbCore
         run: swift test
-
-  ios-app-xcodebuild:
-    name: XcodeGen + iOS Simulator Build & Test
-    runs-on: macos-15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Install XcodeGen
         run: brew install xcodegen
