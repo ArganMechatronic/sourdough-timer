@@ -45,7 +45,10 @@ def validate_yaml_files() -> None:
     workflow_data = yaml.safe_load(workflow_yml.read_text(encoding="utf-8"))
     assert_true("jobs" in workflow_data, "build-ios.yml must define jobs")
     runs_ons = [j.get("runs-on") for j in workflow_data["jobs"].values()]
-    assert_true(all(r == "macos-15" for r in runs_ons), f"Expected macos-15 runners, got {runs_ons}")
+    assert_true(
+        all(r in {"macos-15", "macos-15-intel"} for r in runs_ons),
+        f"Expected macos-15 / macos-15-intel runners, got {runs_ons}",
+    )
     wf_text = workflow_yml.read_text(encoding="utf-8")
     assert_true("swift test" in wf_text, "CI must run swift test")
     assert_true("xcodegen generate" in wf_text, "CI must run xcodegen generate")
