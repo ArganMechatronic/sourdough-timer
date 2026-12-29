@@ -15,7 +15,7 @@ on:
 
 jobs:
   ios-build-and-test:
-    name: CrumbCore SPM Tests + XcodeGen iOS Simulator Build & Test
+    name: CrumbCore SPM Tests + XcodeGen iOS Simulator Build & Test + Unsigned IPA
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -44,3 +44,28 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 16' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
+
+      - name: Build unsigned iOS device IPA (for SideStore / sideloading)
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project CrumbApp.xcodeproj \
+            -scheme CrumbApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          rm -rf build-ipa CrumbApp-unsigned.ipa
+          mkdir -p build-ipa/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/CrumbApp.app build-ipa/Payload/
+          (cd build-ipa && zip -r -y ../CrumbApp-unsigned.ipa Payload)
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crumb-ios-unsigned-ipa
+          path: ios/CrumbApp-unsigned.ipa
+          retention-days: 30
