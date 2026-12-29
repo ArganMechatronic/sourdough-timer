@@ -7,6 +7,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
 
 class BakeSyncRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -271,6 +273,55 @@ class BakeSyncRepository(
             authToken = null,
             parser = BakeJsonCodec::parseAuthSessionResponse
         )
+    }
+
+    suspend fun signInLocal(
+        baseUrl: String,
+        displayName: String,
+        email: String? = null,
+        leaderboardOptIn: Boolean? = null
+    ): BakeSyncResult<AuthSessionResponse> = withContext(ioDispatcher) {
+        val normalized = BakeSyncFormatter.normalizeBaseUrl(baseUrl)
+        val jsonBody = BakeJsonCodec.serializeLocalAuthRequest(
+            displayName = displayName,
+            email = email,
+            leaderboardOptIn = leaderboardOptIn
+        )
+        val localResult = executeJsonRequest(
+            endpointUrl = "$normalized/api/v1/auth/local",
+            method = "POST",
+            requestBody = jsonBody,
+            authToken = null,
+            parser = BakeJsonCodec::parseAuthSessionResponse
+        )
+        if (localResult is BakeSyncResult.Failure &&
+            localResult.httpStatus == HttpURLConnection.HTTP_NOT_FOUND
+        ) {
+            val cleanName = displayName.trim().ifEmpty { "Crumb Baker" }
+            val cleanEmail = email?.trim()?.ifEmpty { null } ?: run {
+                val slug = cleanName.lowercase(Locale.ROOT)
+                    .replace(Regex("[^a-z0-9]+"), ".")
+                    .trim('.')
+                    .ifEmpty {
+                        val digest = MessageDigest.getInstance("SHA-256")
+                            .digest(cleanName.toByteArray(Charsets.UTF_8))
+                        "baker-" + digest.take(6).joinToString("") { "%02x".format(Locale.ROOT, it) }
+                    }
+                "$slug@local.crumb"
+            }
+            val sub = cleanEmail.lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9]+"), "-")
+                .trim('-')
+                .ifEmpty { "baker" }
+            val mockToken = "mock:$sub|$cleanName|$cleanEmail"
+            return@withContext signInWithGoogle(
+                baseUrl = normalized,
+                idToken = mockToken,
+                displayName = cleanName,
+                leaderboardOptIn = leaderboardOptIn
+            )
+        }
+        localResult
     }
 
     suspend fun logout(

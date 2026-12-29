@@ -11,8 +11,20 @@ enum class AppLanguage(val code: String) {
     EN("en");
 
     companion object {
-        fun fromCode(code: String?): AppLanguage =
-            if (code == "en") EN else FR
+        fun fromCode(code: String?): AppLanguage {
+            val normalized = code?.trim()?.lowercase(Locale.ROOT)
+            return if (normalized == "fr" ||
+                normalized?.startsWith("fr-") == true ||
+                normalized?.startsWith("fr_") == true
+            ) {
+                FR
+            } else {
+                EN
+            }
+        }
+
+        fun fromLocale(locale: Locale = Locale.getDefault()): AppLanguage =
+            if (locale.language.equals("fr", ignoreCase = true)) FR else EN
     }
 }
 
@@ -96,7 +108,7 @@ data class RecipeStep(
 }
 
 data class SourdoughState(
-    val lang: AppLanguage = AppLanguage.FR,
+    val lang: AppLanguage = AppLanguage.EN,
     val activeTab: AppTab = AppTab.RECIPE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val christmasMode: Boolean = false,
@@ -117,7 +129,7 @@ data class SourdoughState(
      * Convenience constructor preserving single-bake ergonomics for tests and defaults.
      */
     constructor(
-        lang: AppLanguage = AppLanguage.FR,
+        lang: AppLanguage = AppLanguage.EN,
         activeTab: AppTab = AppTab.RECIPE,
         themeMode: ThemeMode = ThemeMode.SYSTEM,
         christmasMode: Boolean = false,

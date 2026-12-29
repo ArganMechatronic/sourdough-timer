@@ -3,7 +3,7 @@ import Observation
 import CrumbCore
 
 struct PersistedAppState: Codable {
-    var lang: AppLanguage = .fr
+    var lang: AppLanguage = .en
     var themeMode: ThemeMode = .system
     var christmasMode: Bool = false
     var muted: Bool = false
@@ -16,6 +16,69 @@ struct PersistedAppState: Codable {
     var authToken: String? = nil
     var currentUser: CrumbUser? = nil
     var currentFamily: FamilyInfo? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case lang
+        case themeMode
+        case christmasMode
+        case muted
+        case feedReminderEnabled
+        case feedReminderHour
+        case feedReminderMinute
+        case serverBaseUrl
+        case bakes
+        case activeBakeId
+        case authToken
+        case currentUser
+        case currentFamily
+    }
+
+    init(
+        lang: AppLanguage = .en,
+        themeMode: ThemeMode = .system,
+        christmasMode: Bool = false,
+        muted: Bool = false,
+        feedReminderEnabled: Bool = true,
+        feedReminderHour: Int = 9,
+        feedReminderMinute: Int = 0,
+        serverBaseUrl: String = "http://127.0.0.1:8765",
+        bakes: [BakeSession] = [BakeSession()],
+        activeBakeId: String = BakeSession.defaultBakeId,
+        authToken: String? = nil,
+        currentUser: CrumbUser? = nil,
+        currentFamily: FamilyInfo? = nil
+    ) {
+        self.lang = lang
+        self.themeMode = themeMode
+        self.christmasMode = christmasMode
+        self.muted = muted
+        self.feedReminderEnabled = feedReminderEnabled
+        self.feedReminderHour = feedReminderHour
+        self.feedReminderMinute = feedReminderMinute
+        self.serverBaseUrl = serverBaseUrl
+        self.bakes = bakes
+        self.activeBakeId = activeBakeId
+        self.authToken = authToken
+        self.currentUser = currentUser
+        self.currentFamily = currentFamily
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.lang = try container.decodeIfPresent(AppLanguage.self, forKey: .lang) ?? .en
+        self.themeMode = try container.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .system
+        self.christmasMode = try container.decodeIfPresent(Bool.self, forKey: .christmasMode) ?? false
+        self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        self.feedReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .feedReminderEnabled) ?? true
+        self.feedReminderHour = try container.decodeIfPresent(Int.self, forKey: .feedReminderHour) ?? 9
+        self.feedReminderMinute = try container.decodeIfPresent(Int.self, forKey: .feedReminderMinute) ?? 0
+        self.serverBaseUrl = try container.decodeIfPresent(String.self, forKey: .serverBaseUrl) ?? "http://127.0.0.1:8765"
+        self.bakes = try container.decodeIfPresent([BakeSession].self, forKey: .bakes) ?? [BakeSession()]
+        self.activeBakeId = try container.decodeIfPresent(String.self, forKey: .activeBakeId) ?? BakeSession.defaultBakeId
+        self.authToken = try container.decodeIfPresent(String.self, forKey: .authToken)
+        self.currentUser = try container.decodeIfPresent(CrumbUser.self, forKey: .currentUser)
+        self.currentFamily = try container.decodeIfPresent(FamilyInfo.self, forKey: .currentFamily)
+    }
 }
 
 @MainActor
@@ -45,7 +108,8 @@ final class AppStateStore {
 
     init(
         apiClient: CrumbApiClient = CrumbApiClient(),
-        storageUrl: URL? = nil
+        storageUrl: URL? = nil,
+        defaultPreferredLanguages: [String] = Locale.preferredLanguages
     ) {
         self.apiClient = apiClient
         if let storageUrl {
@@ -67,7 +131,9 @@ final class AppStateStore {
             }
             self.state = fixed
         } else {
-            self.state = PersistedAppState()
+            self.state = PersistedAppState(
+                lang: AppLanguage.fromLocale(preferredLanguages: defaultPreferredLanguages)
+            )
         }
     }
 

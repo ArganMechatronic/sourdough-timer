@@ -52,7 +52,7 @@ object NotificationHelper {
 
     private val VIBRATION_PATTERN = longArrayOf(0, 500, 250, 500, 250, 700)
 
-    fun ensureChannels(context: Context, lang: AppLanguage = AppLanguage.FR) {
+    fun ensureChannels(context: Context, lang: AppLanguage = AppLanguage.EN) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val tr = Strings.forLang(lang)
 

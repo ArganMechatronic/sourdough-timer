@@ -5,6 +5,7 @@ import com.sourdough.timer.alarm.AlarmScheduler
 import com.sourdough.timer.alarm.BakeMediaSessionManager
 import com.sourdough.timer.alarm.NotificationHelper
 import com.sourdough.timer.alarm.buildOngoingBakeSummary
+import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.BakeSyncRepository
 import com.sourdough.timer.data.SourdoughDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -32,10 +33,11 @@ class SourdoughApp : Application() {
         dataStore = SourdoughDataStore(this)
         alarmScheduler = AlarmScheduler(this)
         mediaSessionManager = BakeMediaSessionManager(this)
-        NotificationHelper.ensureChannels(this)
+        NotificationHelper.ensureChannels(this, AppLanguage.fromLocale())
 
         appScope.launch {
             val state = dataStore.getCurrentState()
+            NotificationHelper.ensureChannels(this@SourdoughApp, state.lang)
             val nowMs = System.currentTimeMillis()
             if (state.feedReminderEnabled) {
                 alarmScheduler.scheduleFeedReminder(state, nowMs)

@@ -1,6 +1,7 @@
 name: CrumbApp
 options:
   bundleIdPrefix: com.crumb
+  developmentLanguage: en
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -33,6 +34,7 @@ targets:
       path: CrumbApp/Resources/Info.plist
     settings:
       base:
+        DEVELOPMENT_LANGUAGE: en
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO

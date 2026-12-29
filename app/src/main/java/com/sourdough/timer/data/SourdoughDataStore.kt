@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 
 private val Context.sourdoughDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "sourdough_fermentation_prefs"
@@ -107,7 +108,8 @@ class SourdoughDataStore(private val context: Context) {
             serverBaseUrl = prefs[Keys.SERVER_BASE_URL],
             authToken = prefs[Keys.AUTH_TOKEN],
             authUserJson = prefs[Keys.AUTH_USER_JSON],
-            familyInfoJson = prefs[Keys.FAMILY_INFO_JSON]
+            familyInfoJson = prefs[Keys.FAMILY_INFO_JSON],
+            defaultLocale = Locale.getDefault()
         )
     }
 
@@ -216,7 +218,8 @@ class SourdoughDataStore(private val context: Context) {
             bakeExtrasEncoded: String? = null,
             authToken: String? = null,
             authUserJson: String? = null,
-            familyInfoJson: String? = null
+            familyInfoJson: String? = null,
+            defaultLocale: Locale = Locale.getDefault()
         ): SourdoughState {
             val decodedBakes = BakeSessionCodec.decode(bakesEncoded)
             val baseBakes = if (decodedBakes.isNotEmpty()) {
@@ -274,7 +277,11 @@ class SourdoughDataStore(private val context: Context) {
             }
 
             return SourdoughState(
-                lang = AppLanguage.fromCode(langCode),
+                lang = if (langCode.isNullOrBlank()) {
+                    AppLanguage.fromLocale(defaultLocale)
+                } else {
+                    AppLanguage.fromCode(langCode)
+                },
                 activeTab = AppTab.fromCode(activeTabCode),
                 themeMode = ThemeMode.fromCode(themeModeCode),
                 christmasMode = christmasMode ?: false,

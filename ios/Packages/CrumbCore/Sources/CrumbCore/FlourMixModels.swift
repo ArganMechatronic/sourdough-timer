@@ -4,8 +4,39 @@ public enum AppLanguage: String, Codable, CaseIterable, Sendable {
     case fr
     case en
 
+    public init(from decoder: Decoder) throws {
+        let code = try? decoder.singleValueContainer().decode(String.self)
+        self = AppLanguage.fromCode(code)
+    }
+
     public static func fromCode(_ code: String?) -> AppLanguage {
-        code == "en" ? .en : .fr
+        guard let normalized = code?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !normalized.isEmpty else {
+            return .en
+        }
+        if normalized == "fr" || normalized.hasPrefix("fr-") || normalized.hasPrefix("fr_") {
+            return .fr
+        }
+        return .en
+    }
+
+    public static func fromLocale(
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        locale: Locale = .current
+    ) -> AppLanguage {
+        let preferredTag = preferredLanguages
+            .lazy
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+        let fallbackCode = locale.language.languageCode?.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackTag = (fallbackCode?.isEmpty == false ? fallbackCode : nil) ?? locale.identifier
+        let primaryTag = (preferredTag ?? fallbackTag)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if primaryTag == "fr" || primaryTag.hasPrefix("fr-") || primaryTag.hasPrefix("fr_") {
+            return .fr
+        }
+        return .en
     }
 }
 

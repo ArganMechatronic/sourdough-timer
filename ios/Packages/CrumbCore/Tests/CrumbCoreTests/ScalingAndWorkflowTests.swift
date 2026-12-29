@@ -90,4 +90,65 @@ final class ScalingAndWorkflowTests: XCTestCase {
         XCTAssertEqual(adjusted.ryePct, 20)
         XCTAssertEqual(adjusted.presetId, FlourMixConfig.customPresetId)
     }
+
+    func testAppLanguageFromCodeDefaultsToEnglishWhenUnsupported() {
+        XCTAssertEqual(AppLanguage.fromCode("fr"), .fr)
+        XCTAssertEqual(AppLanguage.fromCode("FR"), .fr)
+        XCTAssertEqual(AppLanguage.fromCode("fr-CA"), .fr)
+        XCTAssertEqual(AppLanguage.fromCode("fr_FR"), .fr)
+        XCTAssertEqual(AppLanguage.fromCode(" fr-FR "), .fr)
+
+        XCTAssertEqual(AppLanguage.fromCode("en"), .en)
+        XCTAssertEqual(AppLanguage.fromCode("EN"), .en)
+        XCTAssertEqual(AppLanguage.fromCode("en-US"), .en)
+        XCTAssertEqual(AppLanguage.fromCode("es"), .en)
+        XCTAssertEqual(AppLanguage.fromCode("ja"), .en)
+        XCTAssertEqual(AppLanguage.fromCode("de"), .en)
+        XCTAssertEqual(AppLanguage.fromCode(""), .en)
+        XCTAssertEqual(AppLanguage.fromCode("   "), .en)
+        XCTAssertEqual(AppLanguage.fromCode(nil), .en)
+    }
+
+    func testAppLanguageFromLocaleSkipsEmptyEntriesAndFallsBackToEnglish() {
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["en-US"]), .en)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["es-ES", "fr-FR"]), .en)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["ja-JP"]), .en)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["de-DE"]), .en)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["", "   ", "es"]), .en)
+
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["fr"]), .fr)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["fr-CA"]), .fr)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["fr_FR"]), .fr)
+        XCTAssertEqual(AppLanguage.fromLocale(preferredLanguages: ["", "   ", "fr-CA"]), .fr)
+
+        XCTAssertEqual(
+            AppLanguage.fromLocale(preferredLanguages: [], locale: Locale(identifier: "es_ES")),
+            .en
+        )
+        XCTAssertEqual(
+            AppLanguage.fromLocale(preferredLanguages: ["  "], locale: Locale(identifier: "fr_FR")),
+            .fr
+        )
+    }
+
+    func testAppLanguageCodableResilienceDecodesUnknownToEnglish() throws {
+        struct Wrapper: Codable, Equatable {
+            let lang: AppLanguage
+        }
+
+        let frDecoded = try JSONDecoder().decode(Wrapper.self, from: Data("{\"lang\":\"fr\"}".utf8))
+        XCTAssertEqual(frDecoded.lang, .fr)
+
+        let frRegionDecoded = try JSONDecoder().decode(Wrapper.self, from: Data("{\"lang\":\"fr-CA\"}".utf8))
+        XCTAssertEqual(frRegionDecoded.lang, .fr)
+
+        let enDecoded = try JSONDecoder().decode(Wrapper.self, from: Data("{\"lang\":\"en\"}".utf8))
+        XCTAssertEqual(enDecoded.lang, .en)
+
+        let unsupportedDecoded = try JSONDecoder().decode(Wrapper.self, from: Data("{\"lang\":\"es\"}".utf8))
+        XCTAssertEqual(unsupportedDecoded.lang, .en)
+
+        let emptyDecoded = try JSONDecoder().decode(Wrapper.self, from: Data("{\"lang\":\"\"}".utf8))
+        XCTAssertEqual(emptyDecoded.lang, .en)
+    }
 }

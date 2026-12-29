@@ -85,4 +85,96 @@ final class CrumbAppTests: XCTestCase {
         XCTAssertEqual(reading?.outdoorTempC, 16.0)
         XCTAssertEqual(reading?.forecastPoints.count, 2)
     }
+
+    func testPersistedAppStateCodableResilience() throws {
+        let emptyDecoded = try JSONDecoder().decode(PersistedAppState.self, from: Data("{}".utf8))
+        XCTAssertEqual(emptyDecoded.lang, .en)
+        XCTAssertEqual(emptyDecoded.serverBaseUrl, "http://127.0.0.1:8765")
+
+        let unsupportedLangJson = """
+        {
+          "lang": "ja",
+          "muted": true,
+          "serverBaseUrl": "http://192.168.1.50:8765"
+        }
+        """
+        let unsupportedDecoded = try JSONDecoder().decode(
+            PersistedAppState.self,
+            from: Data(unsupportedLangJson.utf8)
+        )
+        XCTAssertEqual(unsupportedDecoded.lang, .en)
+        XCTAssertTrue(unsupportedDecoded.muted)
+        XCTAssertEqual(unsupportedDecoded.serverBaseUrl, "http://192.168.1.50:8765")
+
+        let missingLangJson = """
+        {
+          "muted": true,
+          "serverBaseUrl": "http://192.168.1.50:8765"
+        }
+        """
+        let missingLangDecoded = try JSONDecoder().decode(
+            PersistedAppState.self,
+            from: Data(missingLangJson.utf8)
+        )
+        XCTAssertEqual(missingLangDecoded.lang, .en)
+        XCTAssertTrue(missingLangDecoded.muted)
+        XCTAssertEqual(missingLangDecoded.serverBaseUrl, "http://192.168.1.50:8765")
+
+        let frenchJson = """
+        {
+          "lang": "fr",
+          "muted": true
+        }
+        """
+        let frenchDecoded = try JSONDecoder().decode(
+            PersistedAppState.self,
+            from: Data(frenchJson.utf8)
+        )
+        XCTAssertEqual(frenchDecoded.lang, .fr)
+        XCTAssertTrue(frenchDecoded.muted)
+    }
+
+    func testAppStateStoreInitialLanguageResolution() {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("crumb_lang_tests_\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let esStore = AppStateStore(
+            storageUrl: tmpDir.appendingPathComponent("es.json"),
+            defaultPreferredLanguages: ["es-ES"]
+        )
+        XCTAssertEqual(esStore.state.lang, .en)
+
+        let jaStore = AppStateStore(
+            storageUrl: tmpDir.appendingPathComponent("ja.json"),
+            defaultPreferredLanguages: ["ja", "fr"]
+        )
+        XCTAssertEqual(jaStore.state.lang, .en)
+
+        let emptyThenDeStore = AppStateStore(
+            storageUrl: tmpDir.appendingPathComponent("de.json"),
+            defaultPreferredLanguages: ["", "  ", "de-DE"]
+        )
+        XCTAssertEqual(emptyThenDeStore.state.lang, .en)
+
+        let emptyThenFrCaStore = AppStateStore(
+            storageUrl: tmpDir.appendingPathComponent("fr_ca.json"),
+            defaultPreferredLanguages: ["", "  ", "fr-CA"]
+        )
+        XCTAssertEqual(emptyThenFrCaStore.state.lang, .fr)
+
+        // Persisted state overrides device locale
+        let persistedUrl = tmpDir.appendingPathComponent("persisted.json")
+        let initialFrenchStore = AppStateStore(
+            storageUrl: persistedUrl,
+            defaultPreferredLanguages: ["fr-FR"]
+        )
+        initialFrenchStore.setLanguage(.fr)
+        let reloadedStore = AppStateStore(
+            storageUrl: persistedUrl,
+            defaultPreferredLanguages: ["en-US"]
+        )
+        XCTAssertEqual(reloadedStore.state.lang, .fr)
+    }
 }

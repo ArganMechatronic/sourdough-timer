@@ -26,7 +26,7 @@ data class OngoingBakeSummary(
     val elapsedMs: Long,
     val totalMs: Long,
     val usesChronometer: Boolean = false,
-    val lang: AppLanguage = AppLanguage.FR,
+    val lang: AppLanguage = AppLanguage.EN,
     val startTimestampMs: Long = 0L,
     val bakeId: String = BakeSession.DEFAULT_BAKE_ID,
     val allowNotificationPause: Boolean = true,

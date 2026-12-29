@@ -792,6 +792,85 @@ class DynamicBulkAndSocialTest {
         assertTrue(en.v4.shapingPerLoafReadout(1, 971, 971).contains("971g"))
     }
 
+    @Test
+    fun localAuthCodecAndRepositorySupportStandaloneLocalSignInAndStrictErrorPropagation() = runBlocking {
+        val json = BakeJsonCodec.serializeLocalAuthRequest(
+            displayName = "  Crumb Baker  ",
+            email = "crumb@local.crumb",
+            leaderboardOptIn = false
+        )
+        assertTrue(json.contains("\"display_name\":\"Crumb Baker\""))
+        assertTrue(json.contains("\"email\":\"crumb@local.crumb\""))
+        assertTrue(json.contains("\"leaderboard_opt_in\":false"))
+
+        val recordedRequests = mutableListOf<Pair<String, String>>()
+        var nextLocalStatus = 200
+        var nextLocalBody = """
+            {"token":"local-tok-1","expires_at":"2027-01-27T00:00:00Z","user":{"user_uuid":"local-u-1","email":"crumb@local.crumb","display_name":"Crumb Baker","avatar_url":"","leaderboard_opt_in":true,"family_id":null,"family_name":null}}
+        """.trimIndent()
+        var legacyGoogleStatus = 200
+
+        val server = LocalV4TestServer { method, path, _, body ->
+            recordedRequests += path to body
+            when {
+                method == "POST" && path == "/api/v1/auth/local" -> nextLocalStatus to nextLocalBody
+                method == "POST" && path == "/api/v1/auth/google" -> legacyGoogleStatus to """
+                    {"token":"legacy-mock-tok","expires_at":"2027-01-27T00:00:00Z","user":{"user_uuid":"mock-u-1","email":"crumb@local.crumb","display_name":"Crumb Baker","avatar_url":"","leaderboard_opt_in":true,"family_id":null,"family_name":null}}
+                """.trimIndent()
+                else -> 404 to """{"error":"Not found"}"""
+            }
+        }
+        server.start()
+        try {
+            val repo = BakeSyncRepository(ioDispatcher = Dispatchers.IO)
+
+            // 1. Primary path: POST /api/v1/auth/local succeeds (200) and omits email when null
+            val ok = repo.signInLocal(server.baseUrl, "Crumb Baker", "crumb@local.crumb")
+            assertTrue(ok is BakeSyncResult.Success)
+            val okData = (ok as BakeSyncResult.Success).data
+            assertEquals("local-tok-1", okData.token)
+            assertEquals("Crumb Baker", okData.user.displayName)
+            assertEquals(listOf("/api/v1/auth/local"), recordedRequests.map { it.first })
+
+            recordedRequests.clear()
+            val okNoEmail = repo.signInLocal(server.baseUrl, "面包", null)
+            assertTrue(okNoEmail is BakeSyncResult.Success)
+            assertFalse(recordedRequests.single().second.contains("\"email\""))
+
+            // 2. 400 / 403 / 503 MUST NOT fall back to /api/v1/auth/google
+            for ((errStatus, errMsg) in listOf(
+                400 to "display_name is required.",
+                403 to "Local test sign-in is disabled on this server.",
+                503 to "Auth unavailable"
+            )) {
+                recordedRequests.clear()
+                nextLocalStatus = errStatus
+                nextLocalBody = """{"error":"$errMsg"}"""
+                val err = repo.signInLocal(server.baseUrl, "Crumb Baker")
+                assertTrue("Expected Failure for $errStatus", err is BakeSyncResult.Failure)
+                val fail = err as BakeSyncResult.Failure
+                assertEquals(errStatus, fail.httpStatus)
+                assertEquals(errMsg, fail.message)
+                assertEquals(listOf("/api/v1/auth/local"), recordedRequests.map { it.first })
+            }
+
+            // 3. 404 from legacy server falls back to /api/v1/auth/google with mock: token
+            recordedRequests.clear()
+            nextLocalStatus = 404
+            nextLocalBody = """{"error":"Not found"}"""
+            val fallback = repo.signInLocal(server.baseUrl, "Crumb Baker")
+            assertTrue(fallback is BakeSyncResult.Success)
+            assertEquals("legacy-mock-tok", (fallback as BakeSyncResult.Success).data.token)
+            assertEquals(
+                listOf("/api/v1/auth/local", "/api/v1/auth/google"),
+                recordedRequests.map { it.first }
+            )
+            assertTrue(recordedRequests[1].second.contains("\"id_token\":\"mock:"))
+        } finally {
+            server.stop()
+        }
+    }
+
     private class LocalV4TestServer(
         private val handler: (String, String, Map<String, String>, String) -> Pair<Int, String>
     ) {

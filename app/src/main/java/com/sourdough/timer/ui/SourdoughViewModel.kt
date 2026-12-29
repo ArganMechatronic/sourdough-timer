@@ -13,6 +13,7 @@ import com.sourdough.timer.data.AmbientTempResult
 import com.sourdough.timer.data.AmbientTemperatureRepository
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
+import com.sourdough.timer.data.AuthSessionResponse
 import com.sourdough.timer.data.BULK_FOLD_COUNT
 import com.sourdough.timer.data.BakeAlarmTarget
 import com.sourdough.timer.data.BakeSession
@@ -42,6 +43,7 @@ import com.sourdough.timer.data.TimerStatus
 import com.sourdough.timer.data.UserStatsResponse
 import com.sourdough.timer.data.activeStageDurationMs
 import com.sourdough.timer.data.resolveAlarmTarget
+import com.sourdough.timer.i18n.AppStrings
 import com.sourdough.timer.i18n.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -2184,35 +2186,16 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _authBusy.value = true
             try {
-                when (
-                    val res = syncRepository.signInWithGoogle(
+                handleAuthResult(
+                    baseUrl = current.serverBaseUrl,
+                    tr = tr,
+                    result = syncRepository.signInWithGoogle(
                         baseUrl = current.serverBaseUrl,
                         idToken = idToken,
                         displayName = displayName,
                         leaderboardOptIn = leaderboardOptIn
                     )
-                ) {
-                    is BakeSyncResult.Success -> {
-                        val session = res.data
-                        val familyRes = syncRepository.fetchCurrentFamily(current.serverBaseUrl, session.token)
-                        val resolvedFamily = (familyRes as? BakeSyncResult.Success)?.data
-                        dataStore.updateState { s ->
-                            s.copy(
-                                authToken = session.token,
-                                authUser = session.user,
-                                familyState = resolvedFamily
-                            )
-                        }
-                        emitToast(tr.v4.toastSignedIn(session.user.displayName.ifBlank { session.user.email }))
-                        loadLeaderboard(_leaderboardPeriod.value)
-                        if (resolvedFamily != null) {
-                            refreshFamilyBakes(silent = true)
-                        }
-                    }
-                    is BakeSyncResult.Failure -> {
-                        emitToast(tr.v4.toastAuthFailed(res.message))
-                    }
-                }
+                )
             } finally {
                 _authBusy.value = false
             }
@@ -2220,14 +2203,55 @@ class SourdoughViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun signInDevMock(displayName: String, email: String = "") {
+        val current = state.value
+        val tr = Strings.forLang(current.lang)
         val cleanName = displayName.trim().ifEmpty { "Crumb Baker" }
-        val cleanEmail = email.trim().ifEmpty {
-            val slug = cleanName.lowercase().replace(Regex("[^a-z0-9]+"), ".").trim('.').ifEmpty { "baker" }
-            "$slug@local.crumb"
+        val cleanEmail = email.trim().ifEmpty { null }
+        viewModelScope.launch {
+            _authBusy.value = true
+            try {
+                handleAuthResult(
+                    baseUrl = current.serverBaseUrl,
+                    tr = tr,
+                    result = syncRepository.signInLocal(
+                        baseUrl = current.serverBaseUrl,
+                        displayName = cleanName,
+                        email = cleanEmail
+                    )
+                )
+            } finally {
+                _authBusy.value = false
+            }
         }
-        val sub = cleanEmail.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        val token = "mock:$sub|$cleanName|$cleanEmail"
-        signInWithGoogleIdToken(idToken = token, displayName = cleanName)
+    }
+
+    private suspend fun handleAuthResult(
+        baseUrl: String,
+        tr: AppStrings,
+        result: BakeSyncResult<AuthSessionResponse>
+    ) {
+        when (result) {
+            is BakeSyncResult.Success -> {
+                val session = result.data
+                val familyRes = syncRepository.fetchCurrentFamily(baseUrl, session.token)
+                val resolvedFamily = (familyRes as? BakeSyncResult.Success)?.data
+                dataStore.updateState { s ->
+                    s.copy(
+                        authToken = session.token,
+                        authUser = session.user,
+                        familyState = resolvedFamily
+                    )
+                }
+                emitToast(tr.v4.toastSignedIn(session.user.displayName.ifBlank { session.user.email }))
+                loadLeaderboard(_leaderboardPeriod.value)
+                if (resolvedFamily != null) {
+                    refreshFamilyBakes(silent = true)
+                }
+            }
+            is BakeSyncResult.Failure -> {
+                emitToast(tr.v4.toastAuthFailed(result.message))
+            }
+        }
     }
 
     fun signOut() {

@@ -1,6 +1,7 @@
 package com.sourdough.timer
 
 import com.sourdough.timer.BuildConfig
+import com.sourdough.timer.alarm.OngoingBakeSummary
 import com.sourdough.timer.data.AppLanguage
 import com.sourdough.timer.data.AppTab
 import com.sourdough.timer.data.BakeStage
@@ -17,6 +18,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 
 class UiBrandingAndThemeTest {
 
@@ -169,6 +171,73 @@ class UiBrandingAndThemeTest {
         assertTrue(socialSrc.contains("familyTitle"))
 
         assertNotNull(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+    }
+
+    @Test
+    fun englishIsFallbackDefaultLanguageAcrossAppStateLocaleAndDataStore() {
+        // AppLanguage.fromCode: only explicit fr / fr-* / fr_* select FR; everything else falls back to EN
+        assertEquals(AppLanguage.FR, AppLanguage.fromCode("fr"))
+        assertEquals(AppLanguage.FR, AppLanguage.fromCode("FR"))
+        assertEquals(AppLanguage.FR, AppLanguage.fromCode(" fr-FR "))
+        assertEquals(AppLanguage.FR, AppLanguage.fromCode("fr_CA"))
+
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("en"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("EN"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("en-US"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode(null))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode(""))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("   "))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("es"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("de"))
+        assertEquals(AppLanguage.EN, AppLanguage.fromCode("ja"))
+
+        // AppLanguage.fromLocale: FR for French locales, EN fallback for English & unsupported locales
+        assertEquals(AppLanguage.FR, AppLanguage.fromLocale(Locale.FRENCH))
+        assertEquals(AppLanguage.FR, AppLanguage.fromLocale(Locale.FRANCE))
+        assertEquals(AppLanguage.FR, AppLanguage.fromLocale(Locale.CANADA_FRENCH))
+        assertEquals(AppLanguage.EN, AppLanguage.fromLocale(Locale.ENGLISH))
+        assertEquals(AppLanguage.EN, AppLanguage.fromLocale(Locale.US))
+        assertEquals(AppLanguage.EN, AppLanguage.fromLocale(Locale.GERMAN))
+        assertEquals(AppLanguage.EN, AppLanguage.fromLocale(Locale.JAPANESE))
+        assertEquals(AppLanguage.EN, AppLanguage.fromLocale(Locale("es", "ES")))
+
+        // Default constructors default to EN
+        assertEquals(AppLanguage.EN, SourdoughState().lang)
+        assertEquals(AppLanguage.EN, SourdoughState(flourGrams = 600).lang)
+        assertEquals(
+            AppLanguage.EN,
+            OngoingBakeSummary(
+                isActive = false,
+                isRunning = false,
+                title = "",
+                subtitle = "",
+                elapsedMs = 0L,
+                totalMs = 0L
+            ).lang
+        )
+
+        // DataStore mapping uses locale when no preference is stored and falls back to EN
+        assertEquals(
+            AppLanguage.EN,
+            SourdoughDataStore.mapValuesToState(langCode = null, defaultLocale = Locale("es", "ES")).lang
+        )
+        assertEquals(
+            AppLanguage.EN,
+            SourdoughDataStore.mapValuesToState(langCode = "  ", defaultLocale = Locale.JAPANESE).lang
+        )
+        assertEquals(
+            AppLanguage.FR,
+            SourdoughDataStore.mapValuesToState(langCode = null, defaultLocale = Locale.FRANCE).lang
+        )
+        // Explicit saved preference overrides locale
+        assertEquals(
+            AppLanguage.FR,
+            SourdoughDataStore.mapValuesToState(langCode = "fr", defaultLocale = Locale.US).lang
+        )
+        assertEquals(
+            AppLanguage.EN,
+            SourdoughDataStore.mapValuesToState(langCode = "en", defaultLocale = Locale.FRANCE).lang
+        )
     }
 
     private fun locateAppMainDir(): File {

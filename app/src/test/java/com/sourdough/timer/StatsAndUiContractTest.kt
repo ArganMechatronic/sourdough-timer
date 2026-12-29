@@ -804,6 +804,110 @@ class StatsAndUiContractTest {
         }
     }
 
+    @Test
+    fun localTestSignInWorksAgainstEphemeralPythonServerWithoutGoogleOAuth() = runBlocking {
+        val serverRepoDir = locateSourdoughServerDir()
+        Assume.assumeNotNull(
+            "Skipping live Python server integration test: sibling sourdough-server repo not present",
+            serverRepoDir
+        )
+        val resolvedServerDir = serverRepoDir!!
+        val tempDir = Files.createTempDirectory("crumb-local-auth-e2e-").toFile()
+        val tempDb = File(tempDir, "e2e_local_auth.db")
+        val freePort = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        val baseUrl = "http://127.0.0.1:$freePort"
+
+        val process = ProcessBuilder(
+            "python3",
+            "-m",
+            "sourdough_server",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            freePort.toString(),
+            "--db",
+            tempDb.absolutePath,
+            "--quiet"
+        ).apply {
+            directory(resolvedServerDir)
+            redirectErrorStream(true)
+            environment()["CRUMB_ALLOW_DEV_MOCK_OAUTH"] = "false"
+            environment()["CRUMB_AUTH_REQUIRED"] = "false"
+            environment()["GOOGLE_CLIENT_ID"] = ""
+            environment()["GOOGLE_CLIENT_IDS"] = ""
+            environment()["CRUMB_SESSION_SECRET"] = "junit-local-auth-secret"
+        }.start()
+
+        val repo = BakeSyncRepository(
+            ioDispatcher = Dispatchers.IO,
+            connectTimeoutMs = 3_000,
+            readTimeoutMs = 5_000
+        )
+
+        try {
+            var healthy = false
+            for (attempt in 0 until 40) {
+                if (!process.isAlive) {
+                    val output = process.inputStream.bufferedReader().readText()
+                    error("Ephemeral sourdough_server exited early (code=${process.exitValue()}): $output")
+                }
+                val res = repo.checkHealth(baseUrl)
+                if (res is BakeSyncResult.Success && res.data.schemaVersion == 4) {
+                    assertFalse(res.data.authConfigured)
+                    healthy = true
+                    break
+                }
+                delay(125L)
+            }
+            assertTrue("Ephemeral sourdough_server did not become healthy at $baseUrl", healthy)
+
+            // /api/v1/auth/google still rejects mock tokens with 503 when Google OAuth is unconfigured
+            val googleErr = repo.signInWithGoogle(baseUrl, "mock:bad|Bad|bad@local.crumb")
+            assertTrue(googleErr is BakeSyncResult.Failure)
+            assertEquals(503, (googleErr as BakeSyncResult.Failure).httpStatus)
+
+            // /api/v1/auth/local succeeds with 200 without Google OAuth configured
+            val localRes = repo.signInLocal(baseUrl, "Argan Baker", "argan@local.crumb")
+            assertTrue("Expected signInLocal success, got $localRes", localRes is BakeSyncResult.Success)
+            val session = (localRes as BakeSyncResult.Success).data
+            assertTrue(session.token.isNotBlank())
+            assertEquals("Argan Baker", session.user.displayName)
+            assertEquals("argan@local.crumb", session.user.email)
+
+            val meRes = repo.fetchMe(baseUrl, session.token)
+            assertTrue(meRes is BakeSyncResult.Success)
+            assertEquals(session.user.userUuid, (meRes as BakeSyncResult.Success).data.userUuid)
+
+            // Blank email in signInDevMock omits email (passes null) so distinct non-ASCII / punctuation names never collide on baker@local.crumb
+            val vmSrc = File(locateAppMainDir(), "java/com/sourdough/timer/ui/SourdoughViewModel.kt").readText()
+            val signInDevMockBody = vmSrc.substringAfter("fun signInDevMock(").substringBefore("private suspend fun handleAuthResult(")
+            assertTrue(signInDevMockBody.contains("email.trim().ifEmpty { null }"))
+            assertFalse(signInDevMockBody.contains("@local.crumb"))
+
+            val nonAsciiInputs = listOf("面包", "빵", "!!!", "Baker")
+            val nonAsciiUsers = nonAsciiInputs.map { rawName ->
+                val res = repo.signInLocal(baseUrl, rawName, null)
+                assertTrue("Expected signInLocal success for '$rawName', got $res", res is BakeSyncResult.Success)
+                (res as BakeSyncResult.Success).data.user
+            }
+            assertEquals(
+                "Expected distinct user_uuids for non-ASCII / punctuation names, got ${nonAsciiUsers.map { it.userUuid to it.email }}",
+                nonAsciiInputs.size,
+                nonAsciiUsers.map { it.userUuid }.toSet().size
+            )
+            assertEquals(
+                nonAsciiInputs.size,
+                nonAsciiUsers.map { it.email }.toSet().size
+            )
+        } finally {
+            process.destroy()
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+            }
+            tempDir.deleteRecursively()
+        }
+    }
+
     private fun locateSourdoughServerDir(): File? {
         val candidates = listOf(
             File("../sourdough-server"),

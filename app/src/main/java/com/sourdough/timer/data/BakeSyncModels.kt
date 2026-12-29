@@ -860,6 +860,22 @@ object BakeJsonCodec {
         append('}')
     }
 
+    fun serializeLocalAuthRequest(
+        displayName: String,
+        email: String? = null,
+        leaderboardOptIn: Boolean? = null
+    ): String = buildString {
+        append('{')
+        append("\"display_name\":").append(quoteString(displayName.trim()))
+        if (!email.isNullOrBlank()) {
+            append(",\"email\":").append(quoteString(email.trim()))
+        }
+        if (leaderboardOptIn != null) {
+            append(",\"leaderboard_opt_in\":").append(leaderboardOptIn)
+        }
+        append('}')
+    }
+
     fun serializeUpdateProfileRequest(
         displayName: String? = null,
         leaderboardOptIn: Boolean? = null
