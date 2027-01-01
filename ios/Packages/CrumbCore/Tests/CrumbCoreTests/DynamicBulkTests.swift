@@ -217,4 +217,25 @@ final class DynamicBulkTests: XCTestCase {
             prev = step.minutes
         }
     }
+
+    func testRecordBulkTemperatureChangePreservesInitialSampleAndNextPendingStep() {
+        let startMs: Int64 = 1_700_000_000_000
+        let running = BakeWorkflow.startStageTimer(
+            BakeSession(bakeStage: .bulkFermentation, ambientTempC: 20.0),
+            nowMs: startMs
+        )
+        XCTAssertEqual(running.tempSamples, [TempSample(elapsedMs: 0, tempC: 20.0)])
+
+        let oneHourLater = startMs + 60 * 60_000
+        let updated = BakeWorkflow.recordBulkTemperatureChange(running, newTempC: 25.0, nowMs: oneHourLater)
+        XCTAssertEqual(updated.ambientTempC, 25.0)
+        XCTAssertEqual(updated.tempSamples.count, 2)
+        XCTAssertEqual(updated.tempSamples.first?.tempC, 20.0)
+        XCTAssertEqual(updated.tempSamples.last?.tempC, 25.0)
+
+        let nextStep = updated.nextPendingScaledStep(nowMs: oneHourLater)
+        XCTAssertNotNil(nextStep)
+        XCTAssertGreaterThan(nextStep?.offsetMs ?? 0, 60 * 60_000)
+        XCTAssertEqual(updated.effectiveStartTimestamp(nowMs: oneHourLater), startMs)
+    }
 }

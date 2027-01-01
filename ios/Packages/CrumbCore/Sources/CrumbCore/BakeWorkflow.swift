@@ -118,6 +118,32 @@ public enum BakeConstants {
     public static let totalDefaultMinutes = 300
     public static let totalDefaultMs: Int64 = Int64(totalDefaultMinutes) * 60_000
 
+    public static let targetIdAutolyse = 10
+    public static let targetIdFirstShaping = 11
+    public static let targetIdOvenClosed = 21
+    public static let targetIdOvenOpen = 22
+    public static let targetIdOvenUpsideDown = 23
+    public static let targetIdOvenOvertime = 24
+    public static let targetIdCooling = 31
+
+    public static let allAlarmTargetIds: [Int] = Array(1...finalBulkStepId) + [
+        targetIdAutolyse,
+        targetIdFirstShaping,
+        targetIdOvenClosed,
+        targetIdOvenOpen,
+        targetIdOvenUpsideDown,
+        targetIdOvenOvertime,
+        targetIdCooling
+    ]
+
+    public static func phaseTargetId(_ phase: OvenPhase) -> Int {
+        switch phase {
+        case .closed: return targetIdOvenClosed
+        case .open: return targetIdOvenOpen
+        case .upsideDown: return targetIdOvenUpsideDown
+        }
+    }
+
     public static let baseFermentationSteps: [FermentationStep] = [
         FermentationStep(id: 1, minutes: 43, offsetLabel: "+0h43", nameFr: "Rabat 1", nameEn: "Stretch & Fold 1"),
         FermentationStep(id: 2, minutes: 86, offsetLabel: "+1h26", nameFr: "Rabat 2", nameEn: "Stretch & Fold 2"),
@@ -127,6 +153,79 @@ public enum BakeConstants {
         FermentationStep(id: 6, minutes: 257, offsetLabel: "+4h17", nameFr: "Rabat 6", nameEn: "Stretch & Fold 6"),
         FermentationStep(id: finalBulkStepId, minutes: 300, offsetLabel: "+5h00", nameFr: "Fin de fermentation", nameEn: "End of Bulk Fermentation")
     ]
+}
+
+public struct BakeAlarmTarget: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case bulkStep(FermentationStep)
+        case autolyse(durationMinutes: Int)
+        case firstShaping(durationMinutes: Int)
+        case ovenPhase(phase: OvenPhase, durationMinutes: Int, tempC: Int)
+        case ovenOvertime(overtimeMinutes: Int)
+        case cooling(durationMinutes: Int)
+    }
+
+    public let id: Int
+    public let kind: Kind
+    public let isFinalInStage: Bool
+    public let offsetMs: Int64
+    public let scheduledAtMs: Int64
+    public let title: String
+    public let subtitle: String
+
+    public init(
+        id: Int,
+        kind: Kind,
+        isFinalInStage: Bool,
+        offsetMs: Int64,
+        scheduledAtMs: Int64,
+        title: String,
+        subtitle: String
+    ) {
+        self.id = id
+        self.kind = kind
+        self.isFinalInStage = isFinalInStage
+        self.offsetMs = offsetMs
+        self.scheduledAtMs = scheduledAtMs
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    public var stopsTimerOnTrigger: Bool { isFinalInStage }
+
+    public var playsFinalChime: Bool {
+        if isFinalInStage { return true }
+        if case .ovenPhase = kind { return true }
+        return false
+    }
+
+    public var isOvenSafetyAlarm: Bool {
+        switch kind {
+        case .ovenPhase, .ovenOvertime: return true
+        default: return false
+        }
+    }
+
+    public var offsetLabel: String {
+        switch kind {
+        case .bulkStep(let step): return step.offsetLabel
+        case .autolyse(let min): return "+\(min)m"
+        case .firstShaping(let min): return "+\(min)m"
+        case .ovenPhase(_, let min, let tempC): return "\(min)m • \(tempC)°C"
+        case .ovenOvertime(let min): return "+\(min)m"
+        case .cooling(let min): return "+\(min)m"
+        }
+    }
+
+    public func isValid(for bake: BakeSession) -> Bool {
+        switch kind {
+        case .bulkStep: return bake.bakeStage == .bulkFermentation
+        case .autolyse: return bake.bakeStage == .preparation
+        case .firstShaping: return bake.bakeStage == .firstShaping
+        case .ovenPhase, .ovenOvertime: return bake.bakeStage == .baking
+        case .cooling: return bake.bakeStage == .completed
+        }
+    }
 }
 
 public enum TimeFormatting {

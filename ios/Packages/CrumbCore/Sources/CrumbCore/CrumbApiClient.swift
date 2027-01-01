@@ -176,6 +176,42 @@ public final class CrumbApiClient: Sendable {
         )
     }
 
+    public func fetchBakePhotoBytes(
+        baseUrl: String,
+        pathOrUrl: String,
+        token: String? = nil
+    ) async throws -> Data {
+        let trimmedPath = pathOrUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty else {
+            throw CrumbApiError.invalidUrl
+        }
+        let lower = trimmedPath.lowercased()
+        let urlString: String
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            urlString = trimmedPath
+        } else {
+            let normalized = Self.normalizeBaseUrl(baseUrl)
+            let relative = trimmedPath.drop(while: { $0 == "/" })
+            urlString = "\(normalized)/\(relative)"
+        }
+        guard let url = URL(string: urlString) else {
+            throw CrumbApiError.invalidUrl
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("image/*", forHTTPHeaderField: "Accept")
+        if let token = token?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await performTransport(req)
+        let status = response.statusCode
+        if (200...299).contains(status) {
+            return data
+        }
+        throw mapErrorStatus(status, data: data)
+    }
+
     public func fetchStats(
         baseUrl: String,
         limit: Int = 12,
@@ -221,6 +257,85 @@ public final class CrumbApiClient: Sendable {
             body: body,
             token: nil
         )
+    }
+
+    public func signInLocal(
+        baseUrl: String,
+        displayName: String,
+        email: String? = nil,
+        leaderboardOptIn: Bool = true
+    ) async throws -> AuthSessionResponse {
+        struct LocalAuthRequest: Encodable {
+            let displayName: String
+            let email: String?
+            let leaderboardOptIn: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case displayName = "display_name"
+                case email
+                case leaderboardOptIn = "leaderboard_opt_in"
+            }
+        }
+        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = trimmedName.isEmpty ? "Crumb Baker" : trimmedName
+        let trimmedEmail = email?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanEmailParam = (trimmedEmail?.isEmpty == false) ? trimmedEmail : nil
+        let body = try encodeJSON(LocalAuthRequest(
+            displayName: cleanName,
+            email: cleanEmailParam,
+            leaderboardOptIn: leaderboardOptIn
+        ))
+        do {
+            return try await request(
+                baseUrl: baseUrl,
+                path: "/api/v1/auth/local",
+                method: "POST",
+                body: body,
+                token: nil
+            )
+        } catch CrumbApiError.notFound {
+            let resolvedEmail = cleanEmailParam ?? {
+                let slug = Self.slugify(cleanName, separator: ".")
+                let base = slug.isEmpty ? "baker-\(Self.fnv1aHex(cleanName))" : slug
+                return "\(base)@local.crumb"
+            }()
+            let subSlug = Self.slugify(resolvedEmail, separator: "-")
+            let sub = subSlug.isEmpty ? "baker" : subSlug
+            let mockToken = "mock:\(sub)|\(cleanName)|\(resolvedEmail)"
+            return try await exchangeGoogleToken(
+                baseUrl: baseUrl,
+                idToken: mockToken,
+                displayName: cleanName,
+                leaderboardOptIn: leaderboardOptIn
+            )
+        }
+    }
+
+    private static func slugify(_ input: String, separator: String) -> String {
+        let lowered = input.lowercased()
+        var parts: [String] = []
+        var current = ""
+        for ch in lowered.unicodeScalars {
+            if (ch.value >= 97 && ch.value <= 122) || (ch.value >= 48 && ch.value <= 57) {
+                current.unicodeScalars.append(ch)
+            } else if !current.isEmpty {
+                parts.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty {
+            parts.append(current)
+        }
+        return parts.joined(separator: separator)
+    }
+
+    private static func fnv1aHex(_ input: String) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in input.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return String(format: "%012llx", hash & 0xffffffffffff)
     }
 
     public func logout(baseUrl: String, token: String) async throws {
@@ -410,15 +525,7 @@ public final class CrumbApiClient: Sendable {
             req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
 
-        let data: Data
-        let response: HTTPURLResponse
-        do {
-            (data, response) = try await transport.perform(req)
-        } catch let apiErr as CrumbApiError {
-            throw apiErr
-        } catch {
-            throw CrumbApiError.offline(error.localizedDescription)
-        }
+        let (data, response) = try await performTransport(req)
 
         let status = response.statusCode
         if (200...299).contains(status) {
@@ -429,17 +536,30 @@ public final class CrumbApiClient: Sendable {
             }
         }
 
+        throw mapErrorStatus(status, data: data)
+    }
+
+    private func performTransport(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await transport.perform(req)
+        } catch let apiErr as CrumbApiError {
+            throw apiErr
+        } catch {
+            throw CrumbApiError.offline(error.localizedDescription)
+        }
+    }
+
+    private func mapErrorStatus(_ status: Int, data: Data) -> CrumbApiError {
         if status == 409 {
             let conflict = try? decodeJSON(ConflictErrorPayload.self, from: data)
-            throw CrumbApiError.versionConflict(conflict?.bake)
+            return .versionConflict(conflict?.bake)
         }
-
         let errMsg = extractErrorMessage(from: data) ?? "HTTP \(status)"
         switch status {
-        case 401: throw CrumbApiError.unauthorized(errMsg)
-        case 403: throw CrumbApiError.forbidden(errMsg)
-        case 404: throw CrumbApiError.notFound(errMsg)
-        default: throw CrumbApiError.httpError(statusCode: status, message: errMsg)
+        case 401: return .unauthorized(errMsg)
+        case 403: return .forbidden(errMsg)
+        case 404: return .notFound(errMsg)
+        default: return .httpError(statusCode: status, message: errMsg)
         }
     }
 

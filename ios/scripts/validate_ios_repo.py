@@ -7,6 +7,7 @@ import pathlib
 import plistlib
 import re
 import sys
+import xml.etree.ElementTree as ET
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -73,6 +74,34 @@ def validate_plist() -> None:
     )
     assert_true(bool(plist.get("NSLocalNetworkUsageDescription")), "Missing NSLocalNetworkUsageDescription")
     assert_true(bool(plist.get("NSLocationWhenInUseUsageDescription")), "Missing NSLocationWhenInUseUsageDescription")
+    assert_true(
+        plist.get("UILaunchStoryboardName") == "LaunchScreen",
+        "Info.plist must define UILaunchStoryboardName == LaunchScreen",
+    )
+    orientations = plist.get("UISupportedInterfaceOrientations", [])
+    assert_true(
+        bool(orientations) and "UIInterfaceOrientationPortrait" in orientations,
+        "Info.plist must define UISupportedInterfaceOrientations",
+    )
+    assert_true(bool(plist.get("NSCameraUsageDescription")), "Missing NSCameraUsageDescription")
+    assert_true(bool(plist.get("NSPhotoLibraryUsageDescription")), "Missing NSPhotoLibraryUsageDescription")
+
+
+def validate_r1_launch_and_navigation() -> None:
+    storyboard_path = IOS_DIR / "CrumbApp" / "Resources" / "LaunchScreen.storyboard"
+    assert_true(storyboard_path.is_file(), "LaunchScreen.storyboard missing")
+    tree = ET.parse(storyboard_path)
+    root = tree.getroot()
+    assert_true(root.tag == "document", "LaunchScreen.storyboard root tag must be <document>")
+
+    content_view_path = VIEWS_DIR / "ContentView.swift"
+    assert_true(content_view_path.is_file(), "ContentView.swift missing")
+    content_text = content_view_path.read_text(encoding="utf-8")
+    assert_true("TabView" not in content_text, "R1 violation: ContentView.swift must not contain TabView")
+    assert_true(
+        "NavigationStack" not in content_text,
+        "R1 violation: ContentView.swift must not contain outer NavigationStack",
+    )
 
 
 def validate_configs_and_gitignore() -> None:
@@ -94,7 +123,7 @@ def validate_configs_and_gitignore() -> None:
 def validate_no_hardcoded_secrets() -> None:
     files_to_scan = list(IOS_DIR.rglob("*")) + [ROOT / ".github" / "workflows" / "build-ios.yml"]
     for path in files_to_scan:
-        if not path.is_file() or path.name == "validate_ios_repo.py":
+        if not path.is_file() or path.name == "validate_ios_repo.py" or "__pycache__" in path.parts:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         assert_true("GOCSPX-" not in text, f"Found Google OAuth secret in {path}")
@@ -194,6 +223,7 @@ def main() -> int:
     checks = [
         ("YAML (project.yml & build-ios.yml)", validate_yaml_files),
         ("Info.plist XML & URL schemes", validate_plist),
+        ("R1 LaunchScreen.storyboard XML & ContentView navigation", validate_r1_launch_and_navigation),
         ("Config xcconfig & .gitignore", validate_configs_and_gitignore),
         ("Zero hardcoded Team IDs / OAuth secrets", validate_no_hardcoded_secrets),
         ("SwiftUI X-style Divider & Shaping weight", validate_swiftui_flat_style_and_shaping),

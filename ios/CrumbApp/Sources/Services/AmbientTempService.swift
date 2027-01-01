@@ -11,7 +11,8 @@ struct OpenMeteoWeatherReading: Sendable {
 @MainActor
 final class AmbientTempService: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
-    private var continuation: CheckedContinuation<CLLocation?, Never>?
+    private var locationContinuation: CheckedContinuation<CLLocation?, Never>?
+    private var authContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
 
     override init() {
         super.init()
@@ -30,13 +31,15 @@ final class AmbientTempService: NSObject, CLLocationManagerDelegate {
     }
 
     private func requestCoarseLocation() async -> CLLocation? {
-        let status = locationManager.authorizationStatus
+        var status = locationManager.authorizationStatus
         if status == .notDetermined {
-            locationManager.requestWhenInUseAuthorization()
-            try? await Task.sleep(for: .milliseconds(500))
+            status = await withCheckedContinuation { cont in
+                self.authContinuation?.resume(returning: self.locationManager.authorizationStatus)
+                self.authContinuation = cont
+                self.locationManager.requestWhenInUseAuthorization()
+            }
         }
-        let updatedStatus = locationManager.authorizationStatus
-        guard updatedStatus == .authorizedWhenInUse || updatedStatus == .authorizedAlways else {
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else {
             return nil
         }
         if let cached = locationManager.location,
@@ -44,22 +47,32 @@ final class AmbientTempService: NSObject, CLLocationManagerDelegate {
             return cached
         }
         return await withCheckedContinuation { cont in
-            self.continuation = cont
+            self.locationContinuation?.resume(returning: nil)
+            self.locationContinuation = cont
             locationManager.requestLocation()
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            guard status != .notDetermined else { return }
+            authContinuation?.resume(returning: status)
+            authContinuation = nil
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
-            continuation?.resume(returning: locations.last)
-            continuation = nil
+            locationContinuation?.resume(returning: locations.last)
+            locationContinuation = nil
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor in
-            continuation?.resume(returning: nil)
-            continuation = nil
+            locationContinuation?.resume(returning: nil)
+            locationContinuation = nil
         }
     }
 

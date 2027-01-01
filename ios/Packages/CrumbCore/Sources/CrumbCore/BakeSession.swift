@@ -310,6 +310,25 @@ public struct BakeSession: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    public func effectiveStartTimestamp(nowMs: Int64) -> Int64 {
+        switch status {
+        case .running:
+            return startTimestamp ?? nowMs
+        case .paused:
+            return nowMs - pausedElapsedMs
+        case .finished:
+            return startTimestamp ?? nowMs
+        case .idle:
+            return nowMs
+        }
+    }
+
+    public func nextPendingScaledStep(nowMs: Int64) -> FermentationStep? {
+        guard bakeStage == .bulkFermentation else { return nil }
+        let elapsed = currentStageElapsedMs(nowMs: nowMs)
+        return scaledBulkSteps(nowMs: nowMs).first(where: { elapsed < $0.offsetMs })
+    }
+
     public func totalBakePrepMs(nowMs: Int64) -> Int64 {
         switch bakeStage {
         case .completed:
@@ -407,14 +426,24 @@ public enum BakeWorkflow {
     public static func recordBulkTemperatureChange(
         _ bake: BakeSession,
         newTempC: Double,
-        nowMs: Int64
+        nowMs: Int64,
+        forecastPoints: [HourlyTempForecast]? = nil
     ) -> BakeSession {
         var next = bake
         let clamped = ScalingCalculator.clampAmbientTempC(newTempC)
         next.ambientTempC = clamped
+        if let forecastPoints {
+            next.forecastPoints = forecastPoints
+        }
         if next.bakeStage == .bulkFermentation && (next.status == .running || next.status == .paused) {
-            let elapsed = next.currentStageElapsedMs(nowMs: nowMs)
-            next.tempSamples.append(TempSample(elapsedMs: elapsed, tempC: clamped))
+            let elapsed = max(0, next.currentStageElapsedMs(nowMs: nowMs))
+            var baseSamples = next.tempSamples
+            if baseSamples.isEmpty && elapsed > 0 {
+                baseSamples = [TempSample(elapsedMs: 0, tempC: bake.ambientTempC)]
+            }
+            var filtered = baseSamples.filter { $0.elapsedMs != elapsed }
+            filtered.append(TempSample(elapsedMs: elapsed, tempC: clamped))
+            next.tempSamples = filtered.sorted { $0.elapsedMs < $1.elapsedMs }
         }
         return next
     }
@@ -640,5 +669,194 @@ public enum BakeWorkflow {
         case .upsideDown: next.ovenUpsideDownDeltaMin = newDelta
         }
         return next
+    }
+
+    public static func restoreActiveBakes(
+        existing: [BakeSession],
+        remote: [PersistedBakeRecord],
+        nowMs: Int64 = BakeSession.currentEpochMs()
+    ) -> [BakeSession] {
+        let unfinished = remote.filter { rec in
+            let stage = BakeStage.fromCode(rec.bakeStage)
+            let status = TimerStatus.fromCode(rec.timerStatus)
+            return stage != .completed && (stage != .preparation || status != .idle)
+        }
+        guard !unfinished.isEmpty else { return existing }
+
+        var existingUuids = Set(
+            existing
+                .map { $0.serverUuid.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+
+        var toImport: [PersistedBakeRecord] = []
+        for rec in unfinished {
+            let uuid = rec.bakeUuid.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !uuid.isEmpty, !existingUuids.contains(uuid) else { continue }
+            existingUuids.insert(uuid)
+            toImport.append(rec)
+        }
+        guard !toImport.isEmpty else { return existing }
+
+        let isSinglePristineBlank: Bool = {
+            guard existing.count == 1, let first = existing.first else { return false }
+            return first.bakeStage == .preparation &&
+                first.status == .idle &&
+                first.checkedIngredients.isEmpty &&
+                first.checkedIds.isEmpty &&
+                first.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                first.accumulatedPrepMs == 0
+        }()
+
+        var working = isSinglePristineBlank ? [] : existing
+        for rec in toImport {
+            if working.count >= BakeSession.maxConcurrentBakes { break }
+            let slot = BakeSession.allocateNextSlot(existing: working)
+            let session = rec.toBakeSession(slot: slot, nowMs: nowMs)
+            working.append(session)
+        }
+        return working.isEmpty ? existing : working
+    }
+
+    public static func resolveAlarmTarget(
+        bake: BakeSession,
+        alertId: Int,
+        strings: CrumbStrings,
+        nowMs: Int64 = BakeSession.currentEpochMs()
+    ) -> BakeAlarmTarget? {
+        let timings = bake.currentTimings(nowMs: nowMs)
+        let baseStart = bake.effectiveStartTimestamp(nowMs: nowMs)
+
+        switch alertId {
+        case 1...BakeConstants.finalBulkStepId:
+            let steps = bake.scaledBulkSteps(nowMs: nowMs)
+            guard let step = steps.first(where: { $0.id == alertId }) else { return nil }
+            let scheduledAt = baseStart + step.offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            let title = step.id == BakeConstants.finalBulkStepId
+                ? strings.alertFinalTitle
+                : strings.alertStepTitle(step.name(strings.lang))
+            let subtitle = strings.alertSub(offset: step.offsetLabel, clock: clock)
+            return BakeAlarmTarget(
+                id: step.id,
+                kind: .bulkStep(step),
+                isFinalInStage: step.id == BakeConstants.finalBulkStepId,
+                offsetMs: step.offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: title,
+                subtitle: subtitle
+            )
+
+        case BakeConstants.targetIdAutolyse:
+            let minutes = BakeConstants.autolyseMinutes
+            let offsetMs = Int64(minutes) * 60_000
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .autolyse(durationMinutes: minutes),
+                isFinalInStage: true,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertAutolyseTitle,
+                subtitle: strings.alertAutolyseSub(minutes: minutes, clock: clock)
+            )
+
+        case BakeConstants.targetIdFirstShaping:
+            let minutes = timings.firstShapingMinutes
+            let offsetMs = Int64(minutes) * 60_000
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .firstShaping(durationMinutes: minutes),
+                isFinalInStage: true,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertFirstShapingTitle,
+                subtitle: strings.alertFirstShapingSub(minutes: minutes, clock: clock)
+            )
+
+        case BakeConstants.targetIdOvenClosed:
+            let minutes = timings.closedOvenMinutes
+            let tempC = timings.closedOvenTempC
+            let offsetMs = timings.ovenPhaseEndOffsetMs(.closed)
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .ovenPhase(phase: .closed, durationMinutes: minutes, tempC: tempC),
+                isFinalInStage: false,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertOvenClosedTitle,
+                subtitle: strings.alertOvenPhaseSub(minutes: minutes, tempC: tempC, clock: clock)
+            )
+
+        case BakeConstants.targetIdOvenOpen:
+            let minutes = timings.openOvenMinutes
+            let tempC = timings.openOvenTempC
+            let offsetMs = timings.ovenPhaseEndOffsetMs(.open)
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .ovenPhase(phase: .open, durationMinutes: minutes, tempC: tempC),
+                isFinalInStage: false,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertOvenOpenTitle,
+                subtitle: strings.alertOvenPhaseSub(minutes: minutes, tempC: tempC, clock: clock)
+            )
+
+        case BakeConstants.targetIdOvenUpsideDown:
+            let minutes = timings.upsideDownMinutes
+            let tempC = timings.upsideDownTempC
+            let offsetMs = timings.ovenPhaseEndOffsetMs(.upsideDown)
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .ovenPhase(phase: .upsideDown, durationMinutes: minutes, tempC: tempC),
+                isFinalInStage: true,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertOvenUpsideDownTitle,
+                subtitle: strings.alertOvenPhaseSub(minutes: minutes, tempC: tempC, clock: clock)
+            )
+
+        case BakeConstants.targetIdOvenOvertime:
+            let minutes = BakeConstants.ovenOvertimeMinutes
+            let offsetMs = timings.totalBakingDurationMs + Int64(minutes) * 60_000
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .ovenOvertime(overtimeMinutes: minutes),
+                isFinalInStage: true,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertOvenOvertimeTitle,
+                subtitle: strings.alertOvenOvertimeSub(minutes: minutes, clock: clock)
+            )
+
+        case BakeConstants.targetIdCooling:
+            let minutes = timings.coolingMinutes
+            let offsetMs = Int64(minutes) * 60_000
+            let scheduledAt = baseStart + offsetMs
+            let clock = TimeFormatting.formatClock(scheduledAt)
+            return BakeAlarmTarget(
+                id: alertId,
+                kind: .cooling(durationMinutes: minutes),
+                isFinalInStage: true,
+                offsetMs: offsetMs,
+                scheduledAtMs: scheduledAt,
+                title: strings.alertCoolingTitle,
+                subtitle: strings.alertCoolingSub(minutes: minutes, clock: clock)
+            )
+
+        default:
+            return nil
+        }
     }
 }

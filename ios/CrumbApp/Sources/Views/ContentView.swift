@@ -4,7 +4,10 @@ import CrumbCore
 struct ContentView: View {
     @Bindable var store: AppStateStore
     @Environment(\.colorScheme) private var systemScheme
+
     @State private var showSettings = false
+    @State private var showResetDialog = false
+    @State private var bakePendingRemoval: BakeSession?
 
     private var palette: CrumbPalette {
         CrumbPalette.resolve(
@@ -12,67 +15,6 @@ struct ContentView: View {
             systemScheme: systemScheme,
             christmasMode: store.state.christmasMode
         )
-    }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                headerBar
-                Divider().overlay(palette.divider)
-
-                if let banner = store.statusBanner {
-                    HStack {
-                        Text(banner)
-                            .font(.footnote)
-                            .foregroundStyle(palette.text)
-                        Spacer()
-                        Button {
-                            store.statusBanner = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption)
-                                .foregroundStyle(palette.textMuted)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(palette.accentSoft)
-                    Divider().overlay(palette.divider)
-                }
-
-                TabView(selection: $store.activeTab) {
-                    RecipeView(store: store, palette: palette)
-                        .tag(AppTab.recipe)
-                        .tabItem {
-                            Label(store.strings.tabRecipe, systemImage: "book.pages")
-                        }
-
-                    TimerView(store: store, palette: palette)
-                        .tag(AppTab.timer)
-                        .tabItem {
-                            Label(store.strings.tabTimer, systemImage: "timer")
-                        }
-
-                    StatsView(store: store, palette: palette)
-                        .tag(AppTab.stats)
-                        .tabItem {
-                            Label(store.strings.tabStats, systemImage: "chart.bar")
-                        }
-
-                    LeaderboardAndFamilyView(store: store, palette: palette)
-                        .tag(AppTab.social)
-                        .tabItem {
-                            Label(store.strings.tabSocial, systemImage: "person.2")
-                        }
-                }
-                .tint(palette.accent)
-            }
-            .background(palette.background.ignoresSafeArea())
-            .sheet(isPresented: $showSettings) {
-                SettingsView(store: store, palette: palette)
-            }
-        }
-        .preferredColorScheme(preferredScheme)
     }
 
     private var preferredScheme: ColorScheme? {
@@ -83,44 +25,138 @@ struct ContentView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(store.strings.appTitle)
-                        .font(.title3.bold())
-                        .foregroundStyle(palette.text)
-                    if store.state.christmasMode {
-                        Text("🎄")
-                            .font(.subheadline)
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            palette.background.ignoresSafeArea()
+
+            switch store.activeRoute {
+            case .timeline:
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 12) {
+                        HeaderBarView(
+                            strings: store.strings,
+                            christmasMode: store.state.christmasMode,
+                            palette: palette,
+                            onOpenStats: {
+                                store.activeRoute = .stats
+                                Task { await store.fetchStats() }
+                            },
+                            onOpenSocial: {
+                                store.activeRoute = .social
+                                Task { await store.refreshFamilyAndLeaderboard() }
+                            },
+                            onOpenSettings: {
+                                showSettings = true
+                            }
+                        )
+
+                        ActiveAlertBannerView(store: store, palette: palette)
+
+                        TimerView(
+                            store: store,
+                            palette: palette,
+                            onRequestReset: handleResetRequest,
+                            onRequestRemoveBake: handleRemoveBakeRequest
+                        )
                     }
+                    .frame(maxWidth: 700)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity)
                 }
-                Text(store.strings.appSubtitle)
-                    .font(.caption)
-                    .foregroundStyle(palette.textMuted)
+                .scrollDismissesKeyboard(.interactively)
+
+            case .stats:
+                StatsView(
+                    store: store,
+                    palette: palette,
+                    onBack: { store.activeRoute = .timeline }
+                )
+
+            case .social:
+                LeaderboardAndFamilyView(
+                    store: store,
+                    palette: palette,
+                    onBack: { store.activeRoute = .timeline }
+                )
             }
-            Spacer()
-            Button {
-                store.setMuted(!store.state.muted)
-            } label: {
-                Image(systemName: store.state.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(store.state.muted ? palette.alert : palette.text)
-                    .padding(8)
-                    .background(palette.surfaceWarm, in: Capsule())
-            }
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.text)
-                    .padding(8)
-                    .background(palette.surfaceWarm, in: Capsule())
+
+            if let toast = store.toastMessage, !toast.isEmpty {
+                Button {
+                    store.dismissToast()
+                } label: {
+                    Text(toast)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(palette.background)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .frame(maxWidth: 668, alignment: .leading)
+                        .background(palette.text, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(palette.background)
+        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .preferredColorScheme(preferredScheme)
+        .sheet(isPresented: $showSettings) {
+            SettingsView(
+                store: store,
+                palette: palette,
+                onOpenSocial: { store.activeRoute = .social }
+            )
+        }
+        .alert(store.strings.resetModalTitle, isPresented: $showResetDialog) {
+            Button(store.strings.cancelBtn, role: .cancel) {}
+            Button(store.strings.confirmReset, role: .destructive) {
+                store.resetActiveBake()
+            }
+        } message: {
+            Text(store.strings.resetModalDesc)
+        }
+        .alert(
+            store.strings.removeBakeTitle,
+            isPresented: Binding(
+                get: { bakePendingRemoval != nil },
+                set: { presented in
+                    if !presented {
+                        bakePendingRemoval = nil
+                    }
+                }
+            ),
+            presenting: bakePendingRemoval
+        ) { pending in
+            Button(store.strings.cancelBtn, role: .cancel) {
+                bakePendingRemoval = nil
+            }
+            Button(store.strings.removeBakeConfirm, role: .destructive) {
+                bakePendingRemoval = nil
+                store.removeBake(pending.id)
+            }
+        } message: { pending in
+            Text(store.strings.removeBakeDesc(pending.displayName(store.state.lang)))
+        }
+    }
+
+    private func handleResetRequest() {
+        let active = store.activeBake
+        if active.status == .idle &&
+            active.bakeStage == .preparation &&
+            active.checkedIds.isEmpty &&
+            active.checkedIngredients.isEmpty {
+            store.showToast(store.strings.toastAlreadyZero)
+        } else {
+            showResetDialog = true
+        }
+    }
+
+    private func handleRemoveBakeRequest(_ target: BakeSession) {
+        if target.isInProgress() {
+            bakePendingRemoval = target
+        } else {
+            store.removeBake(target.id)
+        }
     }
 }

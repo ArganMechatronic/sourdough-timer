@@ -7,17 +7,19 @@ import FoundationNetworking
 private final class MockHTTPTransport: HTTPTransport, @unchecked Sendable {
     var nextStatusCode: Int = 200
     var nextBody: Data = Data()
+    var handler: ((URLRequest) -> (Int, Data))?
     var recordedRequests: [URLRequest] = []
 
     func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         recordedRequests.append(request)
+        let (status, body) = handler?(request) ?? (nextStatusCode, nextBody)
         let response = HTTPURLResponse(
             url: request.url!,
-            statusCode: nextStatusCode,
+            statusCode: status,
             httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/json"]
         )!
-        return (nextBody, response)
+        return (body, response)
     }
 }
 
@@ -92,18 +94,105 @@ final class ApiModelsTests: XCTestCase {
             batchUuid: "batch-uuid",
             version: 3,
             shareWithFamily: true,
+            lastUpdatedByName: "Argan",
             ambientTempC: 24.0,
             tempSamples: [TempSample(elapsedMs: 0, tempC: 22.0), TempSample(elapsedMs: 3_600_000, tempC: 24.0)],
             forecastPoints: [HourlyTempForecast(epochMs: 1_700_003_600_000, kitchenTempC: 23.5)]
         )
         let payload = BakeSyncPayload.from(bake: session, lang: .en, nowMs: 1_700_000_000_000, includeExpectedVersion: true)
+        XCTAssertEqual(payload.version, 3)
+        XCTAssertEqual(payload.lastUpdatedByName, "Argan")
+
+        let defaultPayload = BakeSyncPayload(
+            bakeUuid: "u-def",
+            breadCooked: "Default",
+            date: "2026-12-28T00:00:00Z",
+            weightGrams: 971,
+            prepTimeMinutes: 0,
+            loafCount: 1
+        )
+        XCTAssertEqual(defaultPayload.version, 1)
+        XCTAssertEqual(defaultPayload.lastUpdatedByName, "")
+
         let data = try JSONEncoder().encode(payload)
         let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         XCTAssertEqual(dict?["parent_bake_uuid"] as? String, "parent-uuid")
         XCTAssertEqual(dict?["batch_uuid"] as? String, "batch-uuid")
+        XCTAssertEqual(dict?["version"] as? Int, 3)
         XCTAssertEqual(dict?["expected_version"] as? Int, 3)
+        XCTAssertEqual(dict?["last_updated_by_name"] as? String, "Argan")
         XCTAssertEqual((dict?["temp_samples"] as? [[String: Any]])?.count, 2)
         XCTAssertEqual((dict?["forecast_points"] as? [[String: Any]])?.count, 1)
+    }
+
+    func testReconstructFlourMixZeroRyeAndZeroWholemealRoundTrip() throws {
+        // Tartine 90/10 has 90% white wheat, 10% wholemeal, 0% rye
+        let tartineSession = BakeSession(
+            id: "bake-tartine",
+            flourGrams: 1000,
+            loafCount: 2,
+            serverUuid: "tartine-uuid",
+            flourMix: FlourMixPreset.tartineCountry.toConfig()
+        )
+        let tartinePayload = BakeSyncPayload.from(bake: tartineSession, lang: .en, nowMs: 1_700_000_000_000)
+        let tartineRecord = PersistedBakeRecord(
+            id: 1,
+            bakeUuid: tartinePayload.bakeUuid,
+            breadCooked: tartinePayload.breadCooked,
+            date: tartinePayload.date,
+            weightGrams: tartinePayload.weightGrams,
+            prepTimeMinutes: tartinePayload.prepTimeMinutes,
+            loafCount: tartinePayload.loafCount,
+            createdAt: tartinePayload.date,
+            flourGrams: tartinePayload.flourGrams,
+            presetId: tartinePayload.presetId,
+            hydrationPct: tartinePayload.hydrationPct,
+            ingredients: tartinePayload.ingredients
+        )
+        let restoredTartine = tartineRecord.toBakeSession()
+        XCTAssertEqual(restoredTartine.flourMix.whiteWheatPct, 90)
+        XCTAssertEqual(restoredTartine.flourMix.wholemealPct, 10)
+        XCTAssertEqual(restoredTartine.flourMix.ryePct, 0)
+        XCTAssertEqual(restoredTartine.flourMix.hydrationPct, 75.0)
+
+        // Custom 100% white wheat (0% wholemeal, 0% rye)
+        let customWhiteMix = FlourMixConfig(
+            presetId: FlourMixConfig.customPresetId,
+            whiteWheatPct: 100,
+            wholemealPct: 0,
+            ryePct: 0,
+            seeds: [],
+            hydrationPct: 79.0,
+            basePresetHydrationPct: 72.0,
+            hydrationCustomized: true
+        )
+        let customSession = BakeSession(
+            id: "bake-custom-white",
+            flourGrams: 500,
+            loafCount: 1,
+            serverUuid: "custom-white-uuid",
+            flourMix: customWhiteMix
+        )
+        let customPayload = BakeSyncPayload.from(bake: customSession, lang: .en, nowMs: 1_700_000_000_000)
+        let customRecord = PersistedBakeRecord(
+            id: 2,
+            bakeUuid: customPayload.bakeUuid,
+            breadCooked: customPayload.breadCooked,
+            date: customPayload.date,
+            weightGrams: customPayload.weightGrams,
+            prepTimeMinutes: customPayload.prepTimeMinutes,
+            loafCount: customPayload.loafCount,
+            createdAt: customPayload.date,
+            flourGrams: customPayload.flourGrams,
+            presetId: customPayload.presetId,
+            hydrationPct: customPayload.hydrationPct,
+            ingredients: customPayload.ingredients
+        )
+        let restoredCustom = customRecord.toBakeSession()
+        XCTAssertEqual(restoredCustom.flourMix.whiteWheatPct, 100)
+        XCTAssertEqual(restoredCustom.flourMix.wholemealPct, 0)
+        XCTAssertEqual(restoredCustom.flourMix.ryePct, 0)
+        XCTAssertEqual(restoredCustom.flourMix.hydrationPct, 79.0)
     }
 
     func testApiClientHandlesFamilyActionAnd409Conflict() async throws {
@@ -191,5 +280,110 @@ final class ApiModelsTests: XCTestCase {
         let lb = try await client.fetchLeaderboard(baseUrl: "http://127.0.0.1:8765", period: "30d", token: auth.token)
         XCTAssertEqual(lb.entries.first?.totalLoaves, 8)
         XCTAssertEqual(lb.myRank, 1)
+    }
+
+    func testSignInLocalSuccessAnd404MockFallback() async throws {
+        let transport = MockHTTPTransport()
+        let client = CrumbApiClient(transport: transport)
+
+        let sessionJson = Data("""
+        {
+          "token": "local-tok-1",
+          "expires_at": "2027-01-30T00:00:00Z",
+          "user": {
+            "user_uuid": "u-local",
+            "email": "argan@local.crumb",
+            "display_name": "Argan",
+            "avatar_url": "",
+            "leaderboard_opt_in": true,
+            "family_id": null,
+            "family_name": null
+          }
+        }
+        """.utf8)
+
+        // Direct 200 on /api/v1/auth/local
+        transport.nextStatusCode = 200
+        transport.nextBody = sessionJson
+        let direct = try await client.signInLocal(
+            baseUrl: "http://192.168.1.105:8765",
+            displayName: "Argan",
+            email: "argan@local.crumb",
+            leaderboardOptIn: true
+        )
+        XCTAssertEqual(direct.token, "local-tok-1")
+        XCTAssertEqual(transport.recordedRequests.last?.url?.path, "/api/v1/auth/local")
+
+        // 404 fallback to /api/v1/auth/google with mock:<sub>|<name>|<email>
+        transport.handler = { req in
+            if req.url?.path == "/api/v1/auth/local" {
+                return (404, Data("{\"error\":\"Not found\"}".utf8))
+            }
+            return (200, sessionJson)
+        }
+        let fallback = try await client.signInLocal(
+            baseUrl: "http://192.168.1.105:8765",
+            displayName: "Argan Baker",
+            email: nil,
+            leaderboardOptIn: false
+        )
+        XCTAssertEqual(fallback.token, "local-tok-1")
+        let googleReq = transport.recordedRequests.last
+        XCTAssertEqual(googleReq?.url?.path, "/api/v1/auth/google")
+        let googleBody = try XCTUnwrap(googleReq?.httpBody)
+        let googleObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: googleBody) as? [String: Any])
+        XCTAssertEqual(googleObj["id_token"] as? String, "mock:argan-baker-local-crumb|Argan Baker|argan.baker@local.crumb")
+        XCTAssertEqual(googleObj["leaderboard_opt_in"] as? Bool, false)
+    }
+
+    func testFetchBakePhotoBytesRelativeAbsoluteAndErrors() async throws {
+        let transport = MockHTTPTransport()
+        let client = CrumbApiClient(transport: transport)
+        let fakeJpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+
+        transport.nextStatusCode = 200
+        transport.nextBody = fakeJpeg
+
+        let relBytes = try await client.fetchBakePhotoBytes(
+            baseUrl: "http://192.168.1.105:8765",
+            pathOrUrl: "/api/v1/bakes/b-1/photo",
+            token: "tok-photo"
+        )
+        XCTAssertEqual(relBytes, fakeJpeg)
+        XCTAssertEqual(
+            transport.recordedRequests.last?.url?.absoluteString,
+            "http://192.168.1.105:8765/api/v1/bakes/b-1/photo"
+        )
+        XCTAssertEqual(transport.recordedRequests.last?.value(forHTTPHeaderField: "Accept"), "image/*")
+        XCTAssertEqual(transport.recordedRequests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer tok-photo")
+
+        let absBytes = try await client.fetchBakePhotoBytes(
+            baseUrl: "http://192.168.1.105:8765",
+            pathOrUrl: "https://cdn.example.com/photos/p1.jpg",
+            token: nil
+        )
+        XCTAssertEqual(absBytes, fakeJpeg)
+        XCTAssertEqual(
+            transport.recordedRequests.last?.url?.absoluteString,
+            "https://cdn.example.com/photos/p1.jpg"
+        )
+
+        transport.nextStatusCode = 403
+        transport.nextBody = Data("{\"error\":\"Private bake\"}".utf8)
+        do {
+            _ = try await client.fetchBakePhotoBytes(baseUrl: "http://192.168.1.105:8765", pathOrUrl: "/api/v1/bakes/b-1/photo")
+            XCTFail("Expected forbidden error")
+        } catch let CrumbApiError.forbidden(msg) {
+            XCTAssertEqual(msg, "Private bake")
+        }
+
+        transport.nextStatusCode = 404
+        transport.nextBody = Data("{\"error\":\"Photo not found\"}".utf8)
+        do {
+            _ = try await client.fetchBakePhotoBytes(baseUrl: "http://192.168.1.105:8765", pathOrUrl: "/api/v1/bakes/b-1/photo")
+            XCTFail("Expected notFound error")
+        } catch let CrumbApiError.notFound(msg) {
+            XCTAssertEqual(msg, "Photo not found")
+        }
     }
 }

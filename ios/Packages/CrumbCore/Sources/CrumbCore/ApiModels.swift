@@ -78,7 +78,9 @@ public struct BakeSyncPayload: Codable, Equatable, Sendable {
     public let parentBakeUuid: String?
     public let batchUuid: String
     public let shareWithFamily: Bool
+    public let version: Int
     public let expectedVersion: Int?
+    public let lastUpdatedByName: String
     public let ovenClosedDeltaMin: Int
     public let ovenOpenDeltaMin: Int
     public let ovenUpsideDownDeltaMin: Int
@@ -123,12 +125,108 @@ public struct BakeSyncPayload: Codable, Equatable, Sendable {
         case parentBakeUuid = "parent_bake_uuid"
         case batchUuid = "batch_uuid"
         case shareWithFamily = "share_with_family"
+        case version
         case expectedVersion = "expected_version"
+        case lastUpdatedByName = "last_updated_by_name"
         case ovenClosedDeltaMin = "oven_closed_delta_min"
         case ovenOpenDeltaMin = "oven_open_delta_min"
         case ovenUpsideDownDeltaMin = "oven_upside_down_delta_min"
         case tempSamples = "temp_samples"
         case forecastPoints = "forecast_points"
+    }
+
+    public init(
+        bakeUuid: String,
+        breadCooked: String,
+        date: String,
+        weightGrams: Int,
+        prepTimeMinutes: Int,
+        loafCount: Int,
+        flourGrams: Int = ScalingCalculator.defaultFlourGrams,
+        slot: Int = 0,
+        bakeStage: String = BakeStage.preparation.code,
+        ovenPhase: String = OvenPhase.closed.code,
+        timerStatus: String = TimerStatus.idle.code,
+        accumulatedPrepMs: Int64 = 0,
+        fridgeStartMs: Int64? = nil,
+        stageStartMs: Int64? = nil,
+        pausedElapsedMs: Int64 = 0,
+        checkedSteps: [Int] = [],
+        checkedIngredients: [String] = [],
+        notes: String = "",
+        presetId: String = FlourMixPreset.classicCountry.id,
+        hydrationPct: Double = 72.0,
+        waterGrams: Int = 360,
+        saltGrams: Int = 11,
+        starterGrams: Int = 100,
+        totalSeedGrams: Int = 0,
+        foldCount: Int = BakeConstants.bulkFoldCount,
+        completedFoldCount: Int = 0,
+        autolyseMinutes: Int = 0,
+        bulkMinutes: Int = 300,
+        coldProofMinutes: Int = 0,
+        bakeMinutes: Int = 50,
+        coolingMinutes: Int = 60,
+        ambientTempC: Double? = nil,
+        outcome: String = "unknown",
+        ingredients: [BakeIngredientPayload] = [],
+        parentBakeUuid: String? = nil,
+        batchUuid: String = "",
+        shareWithFamily: Bool = true,
+        version: Int = 1,
+        expectedVersion: Int? = nil,
+        lastUpdatedByName: String = "",
+        ovenClosedDeltaMin: Int = 0,
+        ovenOpenDeltaMin: Int = 0,
+        ovenUpsideDownDeltaMin: Int = 0,
+        tempSamples: [TempSample] = [],
+        forecastPoints: [HourlyTempForecast] = []
+    ) {
+        self.bakeUuid = bakeUuid
+        self.breadCooked = breadCooked
+        self.date = date
+        self.weightGrams = weightGrams
+        self.prepTimeMinutes = prepTimeMinutes
+        self.loafCount = loafCount
+        self.flourGrams = flourGrams
+        self.slot = slot
+        self.bakeStage = bakeStage
+        self.ovenPhase = ovenPhase
+        self.timerStatus = timerStatus
+        self.accumulatedPrepMs = accumulatedPrepMs
+        self.fridgeStartMs = fridgeStartMs
+        self.stageStartMs = stageStartMs
+        self.pausedElapsedMs = pausedElapsedMs
+        self.checkedSteps = checkedSteps
+        self.checkedIngredients = checkedIngredients
+        self.notes = notes
+        self.presetId = presetId
+        self.hydrationPct = hydrationPct
+        self.waterGrams = waterGrams
+        self.saltGrams = saltGrams
+        self.starterGrams = starterGrams
+        self.totalSeedGrams = totalSeedGrams
+        self.foldCount = foldCount
+        self.completedFoldCount = completedFoldCount
+        self.autolyseMinutes = autolyseMinutes
+        self.bulkMinutes = bulkMinutes
+        self.coldProofMinutes = coldProofMinutes
+        self.bakeMinutes = bakeMinutes
+        self.coolingMinutes = coolingMinutes
+        self.ambientTempC = ambientTempC
+        self.outcome = outcome
+        self.ingredients = ingredients
+        self.parentBakeUuid = parentBakeUuid
+        self.batchUuid = batchUuid
+        self.shareWithFamily = shareWithFamily
+        self.version = max(1, version)
+        self.expectedVersion = expectedVersion
+        self.lastUpdatedByName = lastUpdatedByName
+        self.ovenClosedDeltaMin = ovenClosedDeltaMin
+        self.ovenOpenDeltaMin = ovenOpenDeltaMin
+        self.ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
+        self.tempSamples = tempSamples
+        self.forecastPoints = forecastPoints
     }
 
     public static func from(
@@ -218,7 +316,9 @@ public struct BakeSyncPayload: Codable, Equatable, Sendable {
             parentBakeUuid: bake.parentBakeUuid,
             batchUuid: batchUuid,
             shareWithFamily: bake.shareWithFamily,
+            version: max(1, bake.version),
             expectedVersion: includeExpectedVersion ? bake.version : nil,
+            lastUpdatedByName: bake.lastUpdatedByName,
             ovenClosedDeltaMin: bake.ovenClosedDeltaMin,
             ovenOpenDeltaMin: bake.ovenOpenDeltaMin,
             ovenUpsideDownDeltaMin: bake.ovenUpsideDownDeltaMin,
@@ -336,6 +436,112 @@ public struct PersistedBakeRecord: Codable, Equatable, Identifiable, Sendable {
         case forecastPoints = "forecast_points"
     }
 
+    public init(
+        id: Int = 0,
+        bakeUuid: String,
+        breadCooked: String = "",
+        date: String = "",
+        weightGrams: Int = 971,
+        prepTimeMinutes: Int = 0,
+        loafCount: Int = 1,
+        createdAt: String = "",
+        flourGrams: Int = ScalingCalculator.defaultFlourGrams,
+        slot: Int = 0,
+        bakeStage: String = BakeStage.completed.code,
+        ovenPhase: String = OvenPhase.closed.code,
+        timerStatus: String = TimerStatus.finished.code,
+        accumulatedPrepMs: Int64 = 0,
+        fridgeStartMs: Int64? = nil,
+        stageStartMs: Int64? = nil,
+        pausedElapsedMs: Int64 = 0,
+        checkedSteps: [Int] = [],
+        checkedIngredients: [String] = [],
+        notes: String = "",
+        updatedAt: String = "",
+        presetId: String = FlourMixPreset.classicCountry.id,
+        hydrationPct: Double = 72.0,
+        waterGrams: Int = 360,
+        saltGrams: Int = 11,
+        starterGrams: Int = 100,
+        totalSeedGrams: Int = 0,
+        foldCount: Int = BakeConstants.bulkFoldCount,
+        completedFoldCount: Int = 0,
+        autolyseMinutes: Int = 0,
+        bulkMinutes: Int = 300,
+        coldProofMinutes: Int = 0,
+        bakeMinutes: Int = 50,
+        coolingMinutes: Int = 60,
+        ambientTempC: Double? = nil,
+        outcome: String = "unknown",
+        ingredients: [BakeIngredientPayload] = [],
+        photoCount: Int = 0,
+        primaryPhotoUrl: String? = nil,
+        parentBakeUuid: String? = nil,
+        batchUuid: String = "",
+        userUuid: String? = nil,
+        familyId: Int? = nil,
+        shareWithFamily: Bool = true,
+        version: Int = 1,
+        lastUpdatedByName: String = "",
+        ovenClosedDeltaMin: Int = 0,
+        ovenOpenDeltaMin: Int = 0,
+        ovenUpsideDownDeltaMin: Int = 0,
+        tempSamples: [TempSample] = [],
+        forecastPoints: [HourlyTempForecast] = []
+    ) {
+        self.id = id
+        self.bakeUuid = bakeUuid
+        self.breadCooked = breadCooked
+        self.date = date
+        self.weightGrams = weightGrams
+        self.prepTimeMinutes = prepTimeMinutes
+        self.loafCount = loafCount
+        self.createdAt = createdAt
+        self.flourGrams = flourGrams
+        self.slot = slot
+        self.bakeStage = bakeStage
+        self.ovenPhase = ovenPhase
+        self.timerStatus = timerStatus
+        self.accumulatedPrepMs = accumulatedPrepMs
+        self.fridgeStartMs = fridgeStartMs
+        self.stageStartMs = stageStartMs
+        self.pausedElapsedMs = pausedElapsedMs
+        self.checkedSteps = checkedSteps
+        self.checkedIngredients = checkedIngredients
+        self.notes = notes
+        self.updatedAt = updatedAt
+        self.presetId = presetId
+        self.hydrationPct = hydrationPct
+        self.waterGrams = waterGrams
+        self.saltGrams = saltGrams
+        self.starterGrams = starterGrams
+        self.totalSeedGrams = totalSeedGrams
+        self.foldCount = foldCount
+        self.completedFoldCount = completedFoldCount
+        self.autolyseMinutes = autolyseMinutes
+        self.bulkMinutes = bulkMinutes
+        self.coldProofMinutes = coldProofMinutes
+        self.bakeMinutes = bakeMinutes
+        self.coolingMinutes = coolingMinutes
+        self.ambientTempC = ambientTempC
+        self.outcome = outcome
+        self.ingredients = ingredients
+        self.photoCount = photoCount
+        self.primaryPhotoUrl = primaryPhotoUrl
+        self.parentBakeUuid = parentBakeUuid
+        self.batchUuid = batchUuid.isEmpty ? bakeUuid : batchUuid
+        self.userUuid = userUuid
+        self.familyId = familyId
+        self.shareWithFamily = shareWithFamily
+        self.version = max(1, version)
+        self.lastUpdatedByName = lastUpdatedByName
+        self.ovenClosedDeltaMin = ovenClosedDeltaMin
+        self.ovenOpenDeltaMin = ovenOpenDeltaMin
+        self.ovenUpsideDownDeltaMin = ovenUpsideDownDeltaMin
+        self.tempSamples = tempSamples
+        self.forecastPoints = forecastPoints
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
@@ -391,30 +597,30 @@ public struct PersistedBakeRecord: Codable, Equatable, Identifiable, Sendable {
         forecastPoints = try c.decodeIfPresent([HourlyTempForecast].self, forKey: .forecastPoints) ?? []
     }
 
-    public func toBakeSession(slot overrideSlot: Int? = nil) -> BakeSession {
+    public func toBakeSession(slot overrideSlot: Int? = nil, nowMs: Int64 = BakeSession.currentEpochMs()) -> BakeSession {
         let resolvedMix = reconstructFlourMix()
         return BakeSession(
             id: "bake-\(bakeUuid)",
             slot: overrideSlot ?? slot,
-            name: breadCooked,
-            createdAtMs: BakeSession.currentEpochMs(),
+            name: breadCooked.trimmingCharacters(in: .whitespacesAndNewlines),
+            createdAtMs: nowMs,
             flourGrams: ScalingCalculator.clampFlourGrams(flourGrams),
             loafCount: ScalingCalculator.clampLoafCount(loafCount),
             bakeStage: BakeStage.fromCode(bakeStage),
             ovenPhase: OvenPhase.fromCode(ovenPhase),
             fridgeStartTimestamp: fridgeStartMs,
-            accumulatedPrepMs: accumulatedPrepMs,
+            accumulatedPrepMs: max(0, accumulatedPrepMs),
             checkedIngredients: Set(checkedIngredients),
             status: TimerStatus.fromCode(timerStatus),
-            startTimestamp: stageStartMs,
-            pausedElapsedMs: pausedElapsedMs,
+            startTimestamp: stageStartMs ?? fridgeStartMs,
+            pausedElapsedMs: max(0, pausedElapsedMs),
             checkedIds: Set(checkedSteps),
             triggeredIds: Set(checkedSteps),
             activeAlertId: nil,
             serverUuid: bakeUuid,
             parentBakeUuid: parentBakeUuid,
             batchUuid: batchUuid.isEmpty ? bakeUuid : batchUuid,
-            version: version,
+            version: max(1, version),
             shareWithFamily: shareWithFamily,
             lastUpdatedByName: lastUpdatedByName,
             syncStatus: .synced,
@@ -422,12 +628,12 @@ public struct PersistedBakeRecord: Codable, Equatable, Identifiable, Sendable {
             flourMix: resolvedMix,
             localPhotoPath: nil,
             photoSynced: photoCount > 0,
-            completedFoldCount: completedFoldCount,
-            autolyseActualMinutes: autolyseMinutes,
-            bulkActualMinutes: bulkMinutes,
-            coldProofActualMinutes: coldProofMinutes,
-            bakeActualMinutes: bakeMinutes,
-            coolingActualMinutes: coolingMinutes,
+            completedFoldCount: max(0, completedFoldCount),
+            autolyseActualMinutes: max(0, autolyseMinutes),
+            bulkActualMinutes: max(0, bulkMinutes),
+            coldProofActualMinutes: max(0, coldProofMinutes),
+            bakeActualMinutes: max(0, bakeMinutes),
+            coolingActualMinutes: max(0, coolingMinutes),
             ambientTempC: ScalingCalculator.clampAmbientTempC(ambientTempC ?? ScalingCalculator.defaultAmbientTempC),
             ovenClosedDeltaMin: ovenClosedDeltaMin,
             ovenOpenDeltaMin: ovenOpenDeltaMin,
@@ -437,29 +643,53 @@ public struct PersistedBakeRecord: Codable, Equatable, Identifiable, Sendable {
         )
     }
 
-    private func reconstructFlourMix() -> FlourMixConfig {
+    public func reconstructFlourMix() -> FlourMixConfig {
+        let preset = FlourMixPreset.fromId(presetId)
         let flours = ingredients.filter { $0.category == "flour" }
-        let seeds = ingredients.filter { $0.category == "seed" }.map {
-            SeedAddition(sku: $0.sku, bakerPct: Int($0.bakersPct.rounded()))
+        let seedRows = ingredients.filter { $0.category == "seed" }
+        let seeds = seedRows.compactMap { row -> SeedAddition? in
+            let pct = Int(row.bakersPct.rounded())
+            guard pct > 0, SeedType.fromSku(row.sku) != nil else { return nil }
+            return SeedAddition(sku: row.sku, bakerPct: pct)
         }
-        if let preset = FlourMixPreset.fromId(presetId), flours.isEmpty && seeds.isEmpty {
+
+        if !flours.isEmpty {
+            let white = Int((flours.first(where: { $0.sku == IngredientSkus.flourWheatWhite }).map { $0.flourSharePct ?? $0.bakersPct } ?? 0).rounded())
+            let whole = Int((flours.first(where: { $0.sku == IngredientSkus.flourWheatWholemeal }).map { $0.flourSharePct ?? $0.bakersPct } ?? 0).rounded())
+            let rye = Int((flours.first(where: { $0.sku == IngredientSkus.flourRyeDark }).map { $0.flourSharePct ?? $0.bakersPct } ?? 0).rounded())
+            let baseHydration = preset?.baseHydrationPct ?? hydrationPct
+            let defaultHydration = preset?.defaultHydrationPct ?? hydrationPct
+            let isCustomized = preset == nil || abs(hydrationPct - defaultHydration) > 0.01
+            let resolvedPresetId = presetId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? FlourMixConfig.customPresetId
+                : presetId
+            return FlourMixConfig(
+                presetId: resolvedPresetId,
+                whiteWheatPct: white,
+                wholemealPct: whole,
+                ryePct: rye,
+                seeds: seeds,
+                hydrationPct: hydrationPct,
+                basePresetHydrationPct: baseHydration,
+                hydrationCustomized: isCustomized
+            ).normalized()
+        }
+
+        if let preset {
             var cfg = preset.toConfig()
+            if !seeds.isEmpty {
+                cfg.seeds = seeds
+            }
             cfg.hydrationPct = FlourMixConfig.clampHydration(hydrationPct)
+            cfg.hydrationCustomized = abs(cfg.hydrationPct - preset.defaultHydrationPct) > 0.01
             return cfg.normalized()
         }
-        let white = Int((flours.first(where: { $0.sku == IngredientSkus.flourWheatWhite })?.flourSharePct ?? 46).rounded())
-        let whole = Int((flours.first(where: { $0.sku == IngredientSkus.flourWheatWholemeal })?.flourSharePct ?? 46).rounded())
-        let rye = Int((flours.first(where: { $0.sku == IngredientSkus.flourRyeDark })?.flourSharePct ?? 8).rounded())
-        return FlourMixConfig(
-            presetId: presetId,
-            whiteWheatPct: flours.isEmpty ? 46 : white,
-            wholemealPct: flours.isEmpty ? 46 : whole,
-            ryePct: flours.isEmpty ? 8 : rye,
-            seeds: seeds,
-            hydrationPct: hydrationPct,
-            basePresetHydrationPct: hydrationPct,
-            hydrationCustomized: true
-        ).normalized()
+
+        var fallback = FlourMixConfig.default
+        fallback.seeds = seeds
+        fallback.hydrationPct = FlourMixConfig.clampHydration(hydrationPct)
+        fallback.hydrationCustomized = abs(fallback.hydrationPct - FlourMixPreset.classicCountry.defaultHydrationPct) > 0.01
+        return fallback.normalized()
     }
 }
 
@@ -473,10 +703,20 @@ public struct ServerHealthStatus: Codable, Equatable, Sendable {
         case schemaVersion = "schema_version"
         case authConfigured = "auth_configured"
     }
+
+    public init(status: String, schemaVersion: Int, authConfigured: Bool? = nil) {
+        self.status = status
+        self.schemaVersion = schemaVersion
+        self.authConfigured = authConfigured
+    }
 }
 
 public struct BakeListResponse: Codable, Equatable, Sendable {
     public let bakes: [PersistedBakeRecord]
+
+    public init(bakes: [PersistedBakeRecord]) {
+        self.bakes = bakes
+    }
 }
 
 public struct BatchSyncResponse: Codable, Equatable, Sendable {
@@ -486,6 +726,11 @@ public struct BatchSyncResponse: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case bakes
         case syncedCount = "synced_count"
+    }
+
+    public init(bakes: [PersistedBakeRecord], syncedCount: Int) {
+        self.bakes = bakes
+        self.syncedCount = syncedCount
     }
 }
 
@@ -517,6 +762,34 @@ public struct UploadedPhotoRecord: Codable, Equatable, Sendable {
         case url
         case createdAt = "created_at"
     }
+
+    public init(
+        id: Int,
+        photoUuid: String,
+        bakeUuid: String,
+        mimeType: String,
+        fileSizeBytes: Int,
+        sha256Hex: String,
+        widthPx: Int? = nil,
+        heightPx: Int? = nil,
+        caption: String = "",
+        isPrimary: Bool = true,
+        url: String = "",
+        createdAt: String = ""
+    ) {
+        self.id = id
+        self.photoUuid = photoUuid
+        self.bakeUuid = bakeUuid
+        self.mimeType = mimeType
+        self.fileSizeBytes = fileSizeBytes
+        self.sha256Hex = sha256Hex
+        self.widthPx = widthPx
+        self.heightPx = heightPx
+        self.caption = caption
+        self.isPrimary = isPrimary
+        self.url = url
+        self.createdAt = createdAt
+    }
 }
 
 // MARK: - Expanded v4 Stats
@@ -535,6 +808,20 @@ public struct FlourMixTotals: Codable, Equatable, Sendable {
         case speltGrams = "spelt_grams"
         case seedGrams = "seed_grams"
     }
+
+    public init(
+        whiteWheatGrams: Double = 0,
+        wholemealGrams: Double = 0,
+        ryeGrams: Double = 0,
+        speltGrams: Double = 0,
+        seedGrams: Double = 0
+    ) {
+        self.whiteWheatGrams = whiteWheatGrams
+        self.wholemealGrams = wholemealGrams
+        self.ryeGrams = ryeGrams
+        self.speltGrams = speltGrams
+        self.seedGrams = seedGrams
+    }
 }
 
 public struct PresetStat: Codable, Equatable, Identifiable, Sendable {
@@ -547,6 +834,12 @@ public struct PresetStat: Codable, Equatable, Identifiable, Sendable {
         case presetId = "preset_id"
         case bakeCount = "bake_count"
         case totalFlourGrams = "total_flour_grams"
+    }
+
+    public init(presetId: String, bakeCount: Int, totalFlourGrams: Int) {
+        self.presetId = presetId
+        self.bakeCount = bakeCount
+        self.totalFlourGrams = totalFlourGrams
     }
 }
 
@@ -564,6 +857,14 @@ public struct SeedStat: Codable, Equatable, Identifiable, Sendable {
         case nameFr = "name_fr"
         case totalGrams = "total_grams"
         case bakeCount = "bake_count"
+    }
+
+    public init(sku: String, nameEn: String = "", nameFr: String = "", totalGrams: Double, bakeCount: Int) {
+        self.sku = sku
+        self.nameEn = nameEn
+        self.nameFr = nameFr
+        self.totalGrams = totalGrams
+        self.bakeCount = bakeCount
     }
 }
 
@@ -596,6 +897,34 @@ public struct RecentBakeStat: Codable, Equatable, Identifiable, Sendable {
         case hasPhoto = "has_photo"
         case primaryPhotoUrl = "primary_photo_url"
     }
+
+    public init(
+        bakeUuid: String,
+        breadCooked: String,
+        cookedDate: String,
+        flourGrams: Int,
+        weightGrams: Int,
+        hydrationPct: Double,
+        loafCount: Int,
+        prepTimeMinutes: Int,
+        presetId: String,
+        bakeStage: String,
+        hasPhoto: Bool,
+        primaryPhotoUrl: String? = nil
+    ) {
+        self.bakeUuid = bakeUuid
+        self.breadCooked = breadCooked
+        self.cookedDate = cookedDate
+        self.flourGrams = flourGrams
+        self.weightGrams = weightGrams
+        self.hydrationPct = hydrationPct
+        self.loafCount = loafCount
+        self.prepTimeMinutes = prepTimeMinutes
+        self.presetId = presetId
+        self.bakeStage = bakeStage
+        self.hasPhoto = hasPhoto
+        self.primaryPhotoUrl = primaryPhotoUrl
+    }
 }
 
 public struct CadenceStats: Codable, Equatable, Sendable {
@@ -612,6 +941,20 @@ public struct CadenceStats: Codable, Equatable, Sendable {
         case currentWeeklyStreak = "current_weekly_streak"
         case longestWeeklyStreak = "longest_weekly_streak"
     }
+
+    public init(
+        bakesLast7Days: Int = 0,
+        bakesLast30Days: Int = 0,
+        loavesLast30Days: Int = 0,
+        currentWeeklyStreak: Int = 0,
+        longestWeeklyStreak: Int = 0
+    ) {
+        self.bakesLast7Days = bakesLast7Days
+        self.bakesLast30Days = bakesLast30Days
+        self.loavesLast30Days = loavesLast30Days
+        self.currentWeeklyStreak = currentWeeklyStreak
+        self.longestWeeklyStreak = longestWeeklyStreak
+    }
 }
 
 public struct WeeklyLoafOutput: Codable, Equatable, Identifiable, Sendable {
@@ -623,6 +966,12 @@ public struct WeeklyLoafOutput: Codable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case week, loaves
         case flourGrams = "flour_grams"
+    }
+
+    public init(week: String, loaves: Int, flourGrams: Int) {
+        self.week = week
+        self.loaves = loaves
+        self.flourGrams = flourGrams
     }
 }
 
@@ -643,6 +992,22 @@ public struct FermentationVelocityPoint: Codable, Equatable, Identifiable, Senda
         case hydrationPct = "hydration_pct"
         case presetId = "preset_id"
     }
+
+    public init(
+        bakeUuid: String,
+        cookedDate: String,
+        ambientTempC: Double? = nil,
+        bulkMinutes: Int,
+        hydrationPct: Double,
+        presetId: String
+    ) {
+        self.bakeUuid = bakeUuid
+        self.cookedDate = cookedDate
+        self.ambientTempC = ambientTempC
+        self.bulkMinutes = bulkMinutes
+        self.hydrationPct = hydrationPct
+        self.presetId = presetId
+    }
 }
 
 public struct ColdProofDistribution: Codable, Equatable, Sendable {
@@ -657,6 +1022,13 @@ public struct ColdProofDistribution: Codable, Equatable, Sendable {
         case optimal16_24h = "optimal_16_24h"
         case over24h = "over_24h"
     }
+
+    public init(under8h: Int = 0, optimal8_16h: Int = 0, optimal16_24h: Int = 0, over24h: Int = 0) {
+        self.under8h = under8h
+        self.optimal8_16h = optimal8_16h
+        self.optimal16_24h = optimal16_24h
+        self.over24h = over24h
+    }
 }
 
 public struct SingleVsMultiLoafStats: Codable, Equatable, Sendable {
@@ -668,6 +1040,12 @@ public struct SingleVsMultiLoafStats: Codable, Equatable, Sendable {
         case singleLoafBatches = "single_loaf_batches"
         case multiLoafBatches = "multi_loaf_batches"
         case totalBatches = "total_batches"
+    }
+
+    public init(singleLoafBatches: Int = 0, multiLoafBatches: Int = 0, totalBatches: Int = 0) {
+        self.singleLoafBatches = singleLoafBatches
+        self.multiLoafBatches = multiLoafBatches
+        self.totalBatches = totalBatches
     }
 }
 
@@ -683,12 +1061,24 @@ public struct HydrationSweetSpot: Codable, Equatable, Sendable {
         case avgPct = "avg_pct"
         case mostCommonPct = "most_common_pct"
     }
+
+    public init(minPct: Double = 0, maxPct: Double = 0, avgPct: Double = 0, mostCommonPct: Double = 0) {
+        self.minPct = minPct
+        self.maxPct = maxPct
+        self.avgPct = avgPct
+        self.mostCommonPct = mostCommonPct
+    }
 }
 
 public struct OutcomeStat: Codable, Equatable, Identifiable, Sendable {
     public var id: String { outcome }
     public let outcome: String
     public let count: Int
+
+    public init(outcome: String, count: Int) {
+        self.outcome = outcome
+        self.count = count
+    }
 }
 
 public struct BakeStatsResponse: Codable, Equatable, Sendable {
@@ -750,6 +1140,64 @@ public struct BakeStatsResponse: Codable, Equatable, Sendable {
         case hydrationSweetSpot = "hydration_sweet_spot"
         case outcomeBreakdown = "outcome_breakdown"
     }
+
+    public init(
+        totalBakes: Int = 0,
+        completedBakes: Int = 0,
+        activeBakes: Int = 0,
+        totalLoaves: Int = 0,
+        totalFlourGrams: Int = 0,
+        totalDoughWeightGrams: Int = 0,
+        avgFlourGrams: Double = 0,
+        avgHydrationPct: Double = 0,
+        avgPrepTimeMinutes: Double = 0,
+        totalPhotos: Int = 0,
+        flourMixTotals: FlourMixTotals = FlourMixTotals(),
+        presetBreakdown: [PresetStat] = [],
+        seedBreakdown: [SeedStat] = [],
+        recentSeries: [RecentBakeStat] = [],
+        totalBatches: Int? = nil,
+        completedLoaves: Int? = nil,
+        avgBulkMinutes: Double? = nil,
+        avgAmbientTempC: Double? = nil,
+        avgColdProofMinutes: Double? = nil,
+        avgBakeMinutes: Double? = nil,
+        cadence: CadenceStats? = nil,
+        weeklyLoafOutput: [WeeklyLoafOutput]? = nil,
+        fermentationVelocityPoints: [FermentationVelocityPoint]? = nil,
+        coldProofDistribution: ColdProofDistribution? = nil,
+        singleVsMultiLoaf: SingleVsMultiLoafStats? = nil,
+        hydrationSweetSpot: HydrationSweetSpot? = nil,
+        outcomeBreakdown: [OutcomeStat]? = nil
+    ) {
+        self.totalBakes = totalBakes
+        self.completedBakes = completedBakes
+        self.activeBakes = activeBakes
+        self.totalLoaves = totalLoaves
+        self.totalFlourGrams = totalFlourGrams
+        self.totalDoughWeightGrams = totalDoughWeightGrams
+        self.avgFlourGrams = avgFlourGrams
+        self.avgHydrationPct = avgHydrationPct
+        self.avgPrepTimeMinutes = avgPrepTimeMinutes
+        self.totalPhotos = totalPhotos
+        self.flourMixTotals = flourMixTotals
+        self.presetBreakdown = presetBreakdown
+        self.seedBreakdown = seedBreakdown
+        self.recentSeries = recentSeries
+        self.totalBatches = totalBatches
+        self.completedLoaves = completedLoaves
+        self.avgBulkMinutes = avgBulkMinutes
+        self.avgAmbientTempC = avgAmbientTempC
+        self.avgColdProofMinutes = avgColdProofMinutes
+        self.avgBakeMinutes = avgBakeMinutes
+        self.cadence = cadence
+        self.weeklyLoafOutput = weeklyLoafOutput
+        self.fermentationVelocityPoints = fermentationVelocityPoints
+        self.coldProofDistribution = coldProofDistribution
+        self.singleVsMultiLoaf = singleVsMultiLoaf
+        self.hydrationSweetSpot = hydrationSweetSpot
+        self.outcomeBreakdown = outcomeBreakdown
+    }
 }
 
 // MARK: - Auth, Leaderboard, User Stats & Family Sharing
@@ -773,6 +1221,24 @@ public struct CrumbUser: Codable, Equatable, Identifiable, Sendable {
         case familyId = "family_id"
         case familyName = "family_name"
     }
+
+    public init(
+        userUuid: String,
+        email: String? = nil,
+        displayName: String,
+        avatarUrl: String = "",
+        leaderboardOptIn: Bool = true,
+        familyId: Int? = nil,
+        familyName: String? = nil
+    ) {
+        self.userUuid = userUuid
+        self.email = email
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.leaderboardOptIn = leaderboardOptIn
+        self.familyId = familyId
+        self.familyName = familyName
+    }
 }
 
 public struct AuthSessionResponse: Codable, Equatable, Sendable {
@@ -785,10 +1251,20 @@ public struct AuthSessionResponse: Codable, Equatable, Sendable {
         case expiresAt = "expires_at"
         case user
     }
+
+    public init(token: String, expiresAt: String, user: CrumbUser) {
+        self.token = token
+        self.expiresAt = expiresAt
+        self.user = user
+    }
 }
 
 public struct UserEnvelope: Codable, Equatable, Sendable {
     public let user: CrumbUser
+
+    public init(user: CrumbUser) {
+        self.user = user
+    }
 }
 
 public struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
@@ -814,6 +1290,28 @@ public struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
         case currentWeeklyStreak = "current_weekly_streak"
         case avgHydrationPct = "avg_hydration_pct"
     }
+
+    public init(
+        rank: Int,
+        userUuid: String,
+        displayName: String,
+        avatarUrl: String = "",
+        totalLoaves: Int,
+        totalBatches: Int,
+        totalFlourGrams: Int,
+        currentWeeklyStreak: Int,
+        avgHydrationPct: Double
+    ) {
+        self.rank = rank
+        self.userUuid = userUuid
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.totalLoaves = totalLoaves
+        self.totalBatches = totalBatches
+        self.totalFlourGrams = totalFlourGrams
+        self.currentWeeklyStreak = currentWeeklyStreak
+        self.avgHydrationPct = avgHydrationPct
+    }
 }
 
 public struct LeaderboardResponse: Codable, Equatable, Sendable {
@@ -825,12 +1323,23 @@ public struct LeaderboardResponse: Codable, Equatable, Sendable {
         case period, entries
         case myRank = "my_rank"
     }
+
+    public init(period: String, entries: [LeaderboardEntry], myRank: Int? = nil) {
+        self.period = period
+        self.entries = entries
+        self.myRank = myRank
+    }
 }
 
 public struct UserStatsResponse: Codable, Equatable, Identifiable, Sendable {
     public var id: String { user.userUuid }
     public let user: CrumbUser
     public let stats: BakeStatsResponse
+
+    public init(user: CrumbUser, stats: BakeStatsResponse) {
+        self.user = user
+        self.stats = stats
+    }
 }
 
 public struct FamilyMember: Codable, Equatable, Identifiable, Sendable {
@@ -847,6 +1356,20 @@ public struct FamilyMember: Codable, Equatable, Identifiable, Sendable {
         case avatarUrl = "avatar_url"
         case role
         case joinedAt = "joined_at"
+    }
+
+    public init(
+        userUuid: String,
+        displayName: String,
+        avatarUrl: String? = nil,
+        role: String = "member",
+        joinedAt: String? = nil
+    ) {
+        self.userUuid = userUuid
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.role = role
+        self.joinedAt = joinedAt
     }
 }
 
@@ -866,16 +1389,42 @@ public struct FamilyInfo: Codable, Equatable, Identifiable, Sendable {
         case role
         case members
     }
+
+    public init(
+        id: Int,
+        familyUuid: String,
+        name: String,
+        inviteCode: String,
+        role: String? = "member",
+        members: [FamilyMember] = []
+    ) {
+        self.id = id
+        self.familyUuid = familyUuid
+        self.name = name
+        self.inviteCode = inviteCode
+        self.role = role
+        self.members = members
+    }
 }
 
 public struct FamilyEnvelope: Codable, Equatable, Sendable {
     public let family: FamilyInfo?
+
+    public init(family: FamilyInfo? = nil) {
+        self.family = family
+    }
 }
 
 public struct FamilyBakesResponse: Codable, Equatable, Sendable {
     public let family: FamilyInfo?
     public let bakes: [PersistedBakeRecord]
     public let count: Int
+
+    public init(family: FamilyInfo?, bakes: [PersistedBakeRecord], count: Int) {
+        self.family = family
+        self.bakes = bakes
+        self.count = count
+    }
 }
 
 public struct FamilyActionRequest: Codable, Equatable, Sendable {
@@ -928,9 +1477,23 @@ public struct FamilyActionResponse: Codable, Equatable, Sendable {
         case bake
         case parentBake = "parent_bake"
     }
+
+    public init(bake: PersistedBakeRecord, parentBake: PersistedBakeRecord? = nil) {
+        self.bake = bake
+        self.parentBake = parentBake
+    }
 }
 
 public struct ConflictErrorPayload: Codable, Equatable, Sendable {
     public let error: String
     public let bake: PersistedBakeRecord?
+
+    public init(error: String, bake: PersistedBakeRecord? = nil) {
+        self.error = error
+        self.bake = bake
+    }
 }
+
+public typealias StatsResponse = BakeStatsResponse
+public typealias FamilyResponse = FamilyEnvelope
+public typealias AuthUserProfile = CrumbUser

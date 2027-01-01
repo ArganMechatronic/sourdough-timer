@@ -46,8 +46,31 @@
 	<string>Crumb connects to your local sourdough server on your home Wi-Fi to sync bakes, statistics, and family timers.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Crumb uses approximate location to fetch local weather and estimate your kitchen temperature for bulk fermentation.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Crumb uses the camera to capture photos of your finished sourdough loaves.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Crumb accesses your photo library so you can attach loaf photos to your bakes.</string>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleDefault</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
