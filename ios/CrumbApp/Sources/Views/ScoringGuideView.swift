@@ -43,7 +43,7 @@ struct ScoringGuideView: View {
                                     .foregroundStyle(palette.textMuted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Spacer(minimumLength: 0)
+                            Spacer(minLength: 0)
                         }
                         .padding(.vertical, 12)
 

@@ -32,7 +32,7 @@ struct ActiveAlertBannerView: View {
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.92))
                     }
-                    Spacer(minimumLength: 0)
+                    Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 10) {

@@ -215,7 +215,7 @@ struct OvenBakingView: View {
                     Text(store.strings.ovenOvertimeBannerSub(BakeConstants.ovenOvertimeMinutes))
                         .font(.caption)
                         .foregroundStyle(palette.text)
-                    Spacer(minimumLength: 0)
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
